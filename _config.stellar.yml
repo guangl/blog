@@ -12,8 +12,8 @@ topbar:
   menu:
     - id: post
       icon: default:documents
-      title: 文章
-      url: /posts/
+      title: 文章分类
+      url: /categories/
     - id: gallery
       icon: default:camera
       title: 相册

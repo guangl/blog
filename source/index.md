@@ -17,11 +17,20 @@ comments:
 
 镜头之外，也会陆续分享读书笔记、家庭网络折腾，以及 DBA 工作中的实践与思考。
 
+## 按主题阅读
+
+- [摄影](/categories/摄影/) · 江滩长曝光、月相与拍摄记录
+- [随笔](/categories/随笔/) · 对新闻和日常生活的观察
+- [Homelab](/categories/Homelab/) · NAS、Mac mini 与家庭服务
+- [网络](/categories/网络/) · 家庭网络、分流与 DNS
+- [开发工具](/categories/开发工具/) · 编辑器与日常工作流
+- [数据库](/categories/数据库/) · 达梦 SQL 日志与排障工具；[DBA 手记](/notebooks/)收录日常查询与调优笔记
+
 ## 最新文章
 
 <!-- home-recent-posts -->
 
-[浏览所有文章](/posts/) · [逛逛相册](/gallery/) · [按分类浏览](/categories/) · [按标签探索](/tags/)
+[浏览所有文章](/posts/) · [逛逛相册](/gallery/) · [按标签探索](/tags/)
 
 ## 浏览与订阅
 
