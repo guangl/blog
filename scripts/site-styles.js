@@ -21,7 +21,7 @@ const STATIC_ATTRIBUTES = new Set([
 // Match the page across hover/focus, pseudo elements, media queries and shell
 // state changes. These relaxed selectors are only used to select rules. The
 // emitted selectors and their enclosing conditions remain exactly as authored.
-function relaxedSelector(selector) {
+function relaxedSelector(selector, initialView) {
   const ast = selectorParser().astSync(selector);
   const wildcard = () => selectorParser.pseudo({
     value: ':is', nodes: [selectorParser.selector({ nodes: [selectorParser.universal()] })]
@@ -30,9 +30,13 @@ function relaxedSelector(selector) {
     if (node.value !== ':root') node.replaceWith(wildcard());
   });
   ast.walkAttributes(node => {
-    if (!STATIC_ATTRIBUTES.has(node.attribute)) node.replaceWith(wildcard());
+    // The theme can restore either preference before the first paint.
+    const dynamic = initialView
+      ? ['data-theme', 'data-leftbar-state'].includes(node.attribute)
+      : !STATIC_ATTRIBUTES.has(node.attribute);
+    if (dynamic) node.replaceWith(wildcard());
   });
-  ast.walkClasses(node => {
+  if (!initialView) ast.walkClasses(node => {
     if (/^(?:is-|has-)|^(?:active|display|show|hide|hidden|collapse|collapsed|expanded|loaded|loading|noresult)$/.test(node.value)) {
       node.replaceWith(wildcard());
     }
@@ -40,7 +44,11 @@ function relaxedSelector(selector) {
   return ast.toString();
 }
 
-function criticalStyles(tree, $) {
+function criticalStyles(tree, $, initialView) {
+  // Closed dialogs and hidden panels have no visible children at first paint.
+  // Match against a copy so the interactive controls remain in the document.
+  const view = initialView ? load($.html()) : $;
+  if (initialView) view('dialog:not([open]), [hidden]').empty();
   const critical = tree.clone();
   const matches = new Map();
   critical.walkRules(rule => {
@@ -50,7 +58,7 @@ function criticalStyles(tree, $) {
     const selectors = rule.selectors.filter(selector => {
       if (!matches.has(selector)) {
         try {
-          matches.set(selector, $(relaxedSelector(selector)).length > 0);
+          matches.set(selector, view(relaxedSelector(selector, initialView)).length > 0);
         } catch {
           // Unknown selector syntax must never make visible content unstyled.
           matches.set(selector, true);
@@ -102,15 +110,26 @@ hexo.extend.filter.register('after_generate', async () => {
     return Buffer.concat(chunks).toString('utf8');
   };
   const source = await readRoute('css/main.css');
+  const icons = minify(await readRoute('css/stellar-icons.css'));
   const tree = postcss.parse(source);
-  const full = minify(source);
+  const full = minify(source + '\n' + icons);
   const hash = crypto.createHash('sha256').update(full).digest('hex').slice(0, 16);
   const asset = `site-assets/main.${hash}.css`;
   hexo.route.set(asset, full);
   const href = hexo.extend.helper.get('url_for').call(hexo, asset);
-  const icons = minify(await readRoute('css/stellar-icons.css'));
-  const avatar = await sharp(path.join(hexo.source_dir, 'images/avatar.png')).metadata();
+  const avatarPath = path.join(hexo.source_dir, 'images/avatar.png');
+  const avatar = await sharp(avatarPath).metadata();
   const avatarHref = hexo.extend.helper.get('url_for').call(hexo, 'images/avatar.png');
+  // The same logo appears in the 32px top bar and the 96px sidebar. Sharing
+  // density candidates lets both images use one request at each display scale.
+  const avatarVariants = await Promise.all([1, 2, 3].map(async density => {
+    const image = await sharp(avatarPath).resize({ width: 96 * density, withoutEnlargement: true })
+      .webp({ quality: 84 }).toBuffer();
+    const hash = crypto.createHash('sha256').update(image).digest('hex').slice(0, 16);
+    const route = `images/brand-avatar.${hash}.webp`;
+    hexo.route.set(route, image);
+    return `${hexo.extend.helper.get('url_for').call(hexo, route)} ${density}x`;
+  }));
 
   for (const route of hexo.route.list().filter(name => name.endsWith('.html'))) {
     const $ = load(await readRoute(route));
@@ -130,7 +149,12 @@ hexo.extend.filter.register('after_generate', async () => {
     });
 
     $('img[no-lazy]').filter((_, image) => $(image).attr('src') === avatarHref)
-      .attr('width', String(avatar.width)).attr('height', String(avatar.height));
+      .attr('width', String(avatar.width)).attr('height', String(avatar.height))
+      .filter('.brand-image img').each((_, image) => {
+        $(image).wrap('<picture></picture>').before($('<source>').attr({
+          type: 'image/webp', srcset: avatarVariants.join(', ')
+        }));
+      });
 
     // The first album photo is visible on both mobile and desktop. Let the
     // preload scanner discover it before layout-dependent lazy loading runs.
@@ -139,7 +163,7 @@ hexo.extend.filter.register('after_generate', async () => {
         .attr('loading', 'eager').attr('fetchpriority', 'high');
     }
 
-    const critical = criticalStyles(tree, $);
+    const critical = criticalStyles(tree, $, route === 'index.html');
     // Place the full stylesheet after the critical subset, in the original main
     // CSS position. Later injected overrides retain their original precedence.
     main.replaceWith(`<style data-stellar-critical>${critical.replace(/<\/style/gi, '<\\/style')}</style>`
@@ -147,11 +171,13 @@ hexo.extend.filter.register('after_generate', async () => {
       + `<noscript><link rel="stylesheet" href="${href}"></noscript>`);
     $('link[rel="preload"][as="style"][href]').filter((_, link) =>
       /\/css\/main\.css(?:\?|$)/.test($(link).attr('href'))).remove();
-    // Icon custom properties are tiny and must preserve their later position in
-    // the cascade, after the site's injected styles.
+    // The home page has no decorative heading or quote masks. Deliver those
+    // SVG data URLs with the full stylesheet unless initial styles need them.
+    const inlineIcons = route !== 'index.html' || $('style').text().includes('--icon-')
+      || $('[style*="--icon-"]').length > 0;
     $('link[rel="stylesheet"][href]').filter((_, link) =>
       /\/css\/stellar-icons\.css(?:\?|$)/.test($(link).attr('href')))
-      .replaceWith(`<style data-stellar-icons>${icons.replace(/<\/style/gi, '<\\/style')}</style>`);
+      .replaceWith(inlineIcons ? `<style data-stellar-icons>${icons.replace(/<\/style/gi, '<\\/style')}</style>` : '');
     hexo.route.set(route, $.html());
   }
 }, 120);
