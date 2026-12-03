@@ -24,7 +24,7 @@
 
 const { encodeURL } = require("hexo-util");
 
-const { contentImagePaths, coverPath, routeExists } = require("./photo-index");
+const { contentImages, coverPath, routeExists } = require("./photo-index");
 
 const IMAGE_NAMESPACE = "http://www.google.com/schemas/sitemap-image/1.1";
 
@@ -76,7 +76,7 @@ function postImages(hexo, post, site) {
     if (!found.includes(href)) found.push(href);
   };
   push(coverPath(post));
-  for (const pathname of contentImagePaths(post)) push(pathname);
+  for (const image of contentImages(post)) push(image.src);
   return found;
 }
 

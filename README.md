@@ -50,7 +50,7 @@ bun run clean
 - 无障碍：每页恰好一个 `h1`、每张图都有 `alt`、可缩放的 viewport、「跳到主要内容」链接（见 [无障碍](#无障碍)）。
 - 本地图标（`favicon.ico` 多尺寸 + `apple-touch-icon.png`）与 404 插图；照片提供封面、正文预览图和大图入口。
 - 拍摄参数卡片：文章末尾列出机身 / 镜头 / 焦距 / 光圈 / 快门 / 感光度 / 滤镜 / 时间 / 地点，手写值优先、原图 EXIF 自动补（见 [拍摄参数与相册](#拍摄参数与相册)）。
-- 相册页 `/gallery/`：构建期把全部文章的正文照片按时间从新到旧铺成网格，点开是灯箱大图、点标题进文章（见 [拍摄参数与相册](#拍摄参数与相册)）。
+- 相册页 `/gallery/` 按摄影作品、文章配图分组，点选图片看大图，点标题读原文（见 [拍摄参数与相册](#拍摄参数与相册)）。
 - 文章和页脚使用与仓库一致的 CC BY 4.0 协议。
 
 ## 写文章
@@ -160,15 +160,13 @@ bun run images:compress   # 真正重压（长边 >3840 或 >1.5MB 的 JPEG）
 
 ### 相册页
 
-`scripts/gallery.js` 在构建期扫全部文章，把正文里显示出来的照片按发布时间从新到旧拼成网格，替换掉 [`source/gallery/index.md`](source/gallery/index.md) 里的 `<!-- gallery -->` 占位符——**相册不需要手工维护**，新文章有图就自动出现。取图规则：优先正文图，正文没有图就退回 `cover`；`alt` 用文章标题（多张图会带「第 N 张」）。
+![相册中的两张月相照片，图下分别标出 92% 和 99% 并链接到拍摄记录。](docs/images/gallery.webp)
 
-三处与主题自带 `{% gallery %}` 标签不同，都是实测产物发现的：
+在文章的 `categories` 中加入 `摄影`，作品会自动进入相册的「摄影作品」。其他文章的图片进入「文章配图」。每组按文章发布时间倒序，同一篇里的多张图保留正文顺序。正文未配图时使用文章封面。
 
-1. **标题放在图片下方，而不是主题的 `.image-meta` 覆盖层里**。那层是 hover 才显形、而且 `pointer-events: none` 的装饰层：鼠标点不动，触屏更没有 hover，于是「点标题进文章」是假的。现在照片本身点开灯箱（Fancybox），下面一行可点的标题进文章。
-2. **网格用 `size="xl"`（两列）+ `aspect_ratio="original"`**。主题默认的 `size="m"` 是 150px 的小格子，不适合看照片；`square` 会把横构图裁成方的——构图都变了，学摄影的站不能这么干。
-3. **`style-src` 必须放行 `gcore.jsdelivr.net`**，否则 Fancybox 的样式表被 CSP 拦掉，点击没有任何反应（见 [响应头与缓存](#响应头与缓存)）。
+Markdown 图片的描述会出现在缩略图下方和灯箱中。使用 `[![描述](preview.jpg)](main.jpg)` 时，相册展示预览图，点选后打开站内大图。图下的文章标题链接可回到原文。灯箱支持在当前分组内翻页，关闭 JavaScript 时仍可通过图片链接查看大图。
 
-`scripts/image-pipeline.js` 里给相册图单独写了 `sizes`（`(max-width: 992px) 50vw, 330px`），否则手机会去下 1600px 那一档。相册图靠类名 `gallery-photo` 识别——注入方显式写上，比按父容器猜可靠。
+相册在窄屏上单列展示，宽屏用两列。`scripts/image-pipeline.js` 为 `.gallery-photo` 的 `srcset` 设置对应的 `sizes`。生成逻辑与页面入口分别在 [`scripts/gallery.js`](scripts/gallery.js) 和 [`source/gallery/index.md`](source/gallery/index.md)。
 
 ## 无障碍
 
@@ -208,7 +206,7 @@ Cloudflare Pages 的 `_headers` 由 `scripts/cloudflare-headers.js` 在构建期
 
 `/*` 上挂着安全头：`Strict-Transport-Security`（一年，含子域，暂不进 preload）、`Content-Security-Policy`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Resource-Policy`。CSP 里必须显式放行主题运行时按需加载的第三方来源：`gcore.jsdelivr.net`（脚本：mermaid / marked / vanilla-lazyload；样式：Fancybox 灯箱）、`unpkg.com`（swiper）、`cdnjs.cloudflare.com`（MathJax，含 `font-src`），以及拉取 GitHub 仓库信息的 `connect-src api.github.com`。CSP 目前含 `'unsafe-inline'`（主题有内联脚本与构建期注入的内联样式），它挡不住内联脚本注入，但仍能挡住「本站没有放行的外部来源」。
 
-`style-src` 里的 `gcore.jsdelivr.net` 是 2026-10-17 加相册页时补的：主题的 lightbox 扩展只在页面出现 `[data-fancybox]`（相册、以后的图集）时才挂载，并从那里拉 Fancybox 的 CSS。不放行的话灯箱样式表被拦、点击没有任何反应，而控制台只在打开相册页时才会报——`bun run browser:a11y` 按 `_headers` 起本地服务，正好能提前抓到这种「只有某个页面才踩到」的 CSP 问题。`tools/check-site.mjs` 现在会断言 `style-src` 放行了它。
+`style-src` 里的 `gcore.jsdelivr.net` 是 2026-10-17 加相册页时补的：主题的 lightbox 扩展只在页面出现 `[data-fancybox]`（相册、以后的图集）时才挂载，并从那里拉 Fancybox 的 CSS。不放行时灯箱样式表会被拦截，而控制台只在打开相册页时才会报——`bun run browser:a11y` 按 `_headers` 起本地服务，正好能提前抓到这种「只有某个页面才踩到」的 CSP 问题。`tools/check-site.mjs` 现在会断言 `style-src` 放行了它。
 
 全站优化由 `scripts/site-styles.js` 与 `scripts/site-scripts.js` 在构建期执行。关键 CSS 按每页 DOM 提取，保留响应式、深色和交互状态，完整 CSS 异步加载并提供禁用 JavaScript 时的回退。共享脚本和运行时基础模块分别打包，小型常用扩展合入运行时。静态图标在构建时填充，搜索提供器在首次点击、聚焦或快捷键打开后加载，图片兼容库在出现动态懒加载图片时加载。图表与灯箱仍按页面需要加载。滚动渐入与卡片光斑、倾斜效果已关闭。
 
