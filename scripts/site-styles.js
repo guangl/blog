@@ -21,7 +21,7 @@ const STATIC_ATTRIBUTES = new Set([
 // Match the page across hover/focus, pseudo elements, media queries and shell
 // state changes. These relaxed selectors are only used to select rules. The
 // emitted selectors and their enclosing conditions remain exactly as authored.
-function relaxedSelector(selector, initialView) {
+function relaxedSelector(selector) {
   const ast = selectorParser().astSync(selector);
   const wildcard = () => selectorParser.pseudo({
     value: ':is', nodes: [selectorParser.selector({ nodes: [selectorParser.universal()] })]
@@ -30,13 +30,9 @@ function relaxedSelector(selector, initialView) {
     if (node.value !== ':root') node.replaceWith(wildcard());
   });
   ast.walkAttributes(node => {
-    // The theme can restore either preference before the first paint.
-    const dynamic = initialView
-      ? ['data-theme', 'data-leftbar-state'].includes(node.attribute)
-      : !STATIC_ATTRIBUTES.has(node.attribute);
-    if (dynamic) node.replaceWith(wildcard());
+    if (!STATIC_ATTRIBUTES.has(node.attribute)) node.replaceWith(wildcard());
   });
-  if (!initialView) ast.walkClasses(node => {
+  ast.walkClasses(node => {
     if (/^(?:is-|has-)|^(?:active|display|show|hide|hidden|collapse|collapsed|expanded|loaded|loading|noresult)$/.test(node.value)) {
       node.replaceWith(wildcard());
     }
@@ -44,11 +40,7 @@ function relaxedSelector(selector, initialView) {
   return ast.toString();
 }
 
-function criticalStyles(tree, $, initialView) {
-  // Closed dialogs and hidden panels have no visible children at first paint.
-  // Match against a copy so the interactive controls remain in the document.
-  const view = initialView ? load($.html()) : $;
-  if (initialView) view('dialog:not([open]), [hidden]').empty();
+function criticalStyles(tree, $) {
   const critical = tree.clone();
   const matches = new Map();
   critical.walkRules(rule => {
@@ -58,7 +50,7 @@ function criticalStyles(tree, $, initialView) {
     const selectors = rule.selectors.filter(selector => {
       if (!matches.has(selector)) {
         try {
-          matches.set(selector, view(relaxedSelector(selector, initialView)).length > 0);
+          matches.set(selector, $(relaxedSelector(selector)).length > 0);
         } catch {
           // Unknown selector syntax must never make visible content unstyled.
           matches.set(selector, true);
@@ -163,7 +155,7 @@ hexo.extend.filter.register('after_generate', async () => {
         .attr('loading', 'eager').attr('fetchpriority', 'high');
     }
 
-    const critical = criticalStyles(tree, $, route === 'index.html');
+    const critical = criticalStyles(tree, $);
     // Place the full stylesheet after the critical subset, in the original main
     // CSS position. Later injected overrides retain their original precedence.
     main.replaceWith(`<style data-stellar-critical>${critical.replace(/<\/style/gi, '<\\/style')}</style>`
