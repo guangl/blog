@@ -182,3 +182,5 @@ Mac mini 的 DNS watchdog 每分钟运行，UDM DHCP 检查每五分钟运行。
 本轮的连通性检查从一台接入家庭主网的 MacBook 发起。UniFi 的策略条目和出站目标来自控制器配置。规则重叠时的实际命中顺序、WireGuard 握手与计数、真实下载流量的出口，以及断电重启、IPv6 连通性和外网访问仍缺当日实测。
 
 应用、媒体目录与备份的整体安排见 [《我的 Homelab》](/2026/11/03/my-homelab/)。
+
+2026 年 12 月，我又整理了 Mac mini、MacBook 和 iPhone 的 Surge 分流与换订阅流程，记录了手机真机出口和可回退的部署脚本。[给三台设备换 Surge 订阅，同时保留家庭分流规则](/2026/12/03/surge-subscription/)
