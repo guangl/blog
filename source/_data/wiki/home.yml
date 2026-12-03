@@ -2,7 +2,7 @@ name: "光影之间"
 headline: 把每一次快门都当作练习。
 tagline: 摄影 · 阅读 · 生活
 description: 以影像留住日常，也分享读书笔记、家庭网络与 DBA 实践。
-# 右栏仓库卡片（ghrepo）读取这里。
+# 集合对应的源码仓库。
 source:
   repository: guangl/blog
 # 让首页使用 Wiki 内容页布局：左栏文档树、右栏目录，顶部显示面包屑。
@@ -12,9 +12,8 @@ route:
   path: /
 navigation:
   tree:
-    从这里开始:
-      - /index.html
     站内导航:
+      - /index.html
       - about/
       - subscribe/
 # 首页 Hero：**关闭**（2026-10-17 起）。首页直接从正文开始「关于这个小站」。
@@ -38,9 +37,9 @@ leftbar:
   brand:
     source: site
   # 主导航在顶部栏，这里交给文档树。
-  widgets: [tree, related]
+  widgets: [tree]
 rightbar:
-  widgets: [ghrepo, toc]
+  widgets: [toc]
 breadcrumb: true
 footer:
   license: false

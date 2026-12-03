@@ -1,5 +1,5 @@
 # Stellar 2.0 配置；仅覆盖本站使用的选项。
-# 主要导航与站内搜索移到顶部栏，左侧栏留给内容本身，与官方文档站的布局一致。
+# 顶栏放主导航，搜索随站点标识放在左栏。
 topbar:
   enabled: true
   brand:
@@ -78,18 +78,18 @@ leftbar:
 profiles:
   home:
     leftbar:
-      widgets: [welcome, recent, tagcloud]
+      widgets: [tagcloud]
     rightbar:
-      widgets: [explore]
+      widgets: []
   blog_index:
     path: /posts/
     leftbar:
-      widgets: [welcome, recent, tagcloud]
+      widgets: [tagcloud]
     rightbar:
-      widgets: [explore]
+      widgets: []
   post:
     leftbar:
-      widgets: [welcome, recent]
+      widgets: [recent]
     rightbar:
       widgets: [toc]
   page:
@@ -98,7 +98,7 @@ profiles:
     rightbar:
       widgets: [toc]
   # Wiki 文档页：左栏固定菜单让位给文档树，右栏保留目录。
-  # 右栏的仓库卡片（ghrepo）由集合数据提供，这里只保留目录。
+  # 右栏显示当前页目录。
   wiki:
     leftbar:
       menu: []
@@ -111,11 +111,11 @@ profiles:
   notebook:
     active_menu: notebooks
     leftbar:
-      widgets: [tagtree, recent]
+      widgets: [tagtree]
   note:
     active_menu: notebooks
     leftbar:
-      widgets: [tagtree, recent]
+      widgets: [tagtree]
     rightbar:
       widgets: [toc]
   wiki_index:
@@ -128,7 +128,7 @@ profiles:
 article:
   listing:
     card_layout: classic
-    show_tags: true
+    show_tags: false
   show_reading_time: true
   footer:
     share: [email]

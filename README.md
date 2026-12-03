@@ -123,7 +123,7 @@ hankou-river-beach:
 - `img` 上补了 `width` / `height`，避免图片加载完把正文顶下去（CLS）；
 - 正文与相册图片使用原生懒加载（`loading="lazy"` + `decoding="async"`），首页头像和相册首张照片使用 `eager`，相册首图另设 `fetchpriority="high"`。所有页面的本地头像均声明实际宽高，减少图片出现时的布局偏移。
 - 主题自带的懒加载在这里被接管：`.lazy` 类与 `data-src` 会被去掉，改用原生 `loading="lazy"`。原因是 `<picture>` 的 `<source>` 一旦被浏览器选中，再改 `<img src>` 就没用了，两套机制会打架。其它页面中主题标了 `no-lazy` 的头像也会补上原生懒加载。
-- 首页 Hero 已关闭，首屏以文字为主。全站关键样式内联，完整样式异步加载，脚本按依赖顺序合并并延后执行。
+- 首页 Hero 已关闭，正文用汉口江滩的响应式照片链接到拍摄记录。全站关键样式内联，完整样式异步加载，脚本按依赖顺序合并并延后执行。
 
 只处理「页面上真的用 `<img>` 显示出来」的图。正文里 `[![…](preview.jpg)](main.jpg)` 的链接目标（`main.jpg`）不生成变体——为一张 7008px 的原图编码 4K AVIF 是纯浪费。实测效果：正文图在手机上从 137KB 降到 9.4KB，列表页封面从 60KB 降到 4KB。
 
@@ -318,9 +318,9 @@ bun run favicon
 
 评论、访问统计和邮件订阅未接入外部服务。若需要评论，先配置自己的 Giscus / Waline 等服务；当前 GitHub 仓库未开启 Issues 或 Discussions。不要直接启用主题示例中的服务地址。
 
-主题固定为 Stellar `2.0.0`，导航、搜索、外观切换和 SEO 使用 v2 原生配置。站点整体采用与 [Stellar 官方文档站](https://xaoxuu.com/wiki/stellar/) 一致的外观：`minimal` 外观预设、`card_hover` 高亮与滚动显现动画。主菜单和站内搜索位于顶部栏，左侧栏在首页、关于和订阅页显示文档树，右侧栏显示仓库卡片与本文目录。文章列表位于 `/posts/`。
+主题固定为 Stellar `2.0.0`，导航、搜索、外观切换和 SEO 使用 v2 原生配置。站点使用 `minimal` 外观预设。主菜单在顶部，搜索在左栏。首页、关于和订阅页共用左侧站内导航与右侧本文目录。文章列表（`/posts/`）通过原生标签云浏览常用标签，DBA 手记通过展开的标签树浏览笔记。
 
-首页与 `source/about/`、`source/subscribe/` 组成名为 `home` 的 Wiki 集合（`source/_data/wiki/home.yml`）：这三个页面用 `collection` 声明 `profile: wiki`，`navigation.tree` 决定左栏文档树的章节与顺序。文档树条目是相对站点根的源路径，例如 `/index.html`、`about/`、`subscribe/`；集合的 `route.path` 为 `/`，主题会去掉前缀斜杠后再拼接，因此这三条键分别解析为 `/`、`about`、`subscribe`。首页 `permalink: /` 保证根目录输出。
+首页与 `source/about/`、`source/subscribe/` 组成名为 `home` 的 Wiki 集合（`source/_data/wiki/home.yml`）：这三个页面用 `collection` 声明 `profile: wiki`，`navigation.tree` 决定左栏文档树的章节与顺序。文档树条目是相对站点根的源路径，例如 `/index.html`、`about/`、`subscribe/`；集合的 `route.path` 为 `/`，主题会去掉前缀斜杠后再拼接，因此这三条键分别解析为 `/`、`about`、`subscribe`。首页 `permalink: /` 保证根目录输出。作品和主题入口在 `source/index.md` 使用 Stellar 的 `grid` 和 `navbar` 标签排版。可对照[桌面浅色预览](docs/images/home-desktop.webp)和[手机深色预览](docs/images/home-mobile.webp)调整内容。
 
 ## 公式、图表与时间线
 
