@@ -125,6 +125,10 @@ hexo.extend.filter.register('after_generate', async () => {
 
     // The generated icon registry is known at build time. Dynamic fragments
     // still use the theme's deferred icon adapter when they need it.
+    // On a full homepage navigation the browser can reserve the size of each
+    // icon immediately and resolve its paths later in the same HTML stream.
+    // Partial navigation swaps individual regions, so keep their icons local.
+    const homeSymbols = route === 'index.html' && !$('#stellar-navigation-config').length ? new Map() : null;
     for (const node of $('svg.icon[data-icon]').toArray()) {
       const key = $(node).attr('data-icon');
       const namespace = key.split(':')[0];
@@ -132,7 +136,20 @@ hexo.extend.filter.register('after_generate', async () => {
       if (!hexo.route.get(iconRoute)) continue;
       if (!icons.has(namespace)) icons.set(namespace, JSON.parse(await readRoute(iconRoute))[namespace]);
       const svg = icons.get(namespace)?.[key];
-      if (svg) $(node).replaceWith(svg);
+      if (!svg) continue;
+      const icon = $(svg);
+      if (homeSymbols && !icon.find('[id], title, desc').length) {
+        if (!homeSymbols.has(key)) {
+          homeSymbols.set(key, { id: `home-icon-${homeSymbols.size}`, paths: icon.html() });
+        }
+        icon.html(`<use href="#${homeSymbols.get(key).id}"></use>`);
+      }
+      $(node).replaceWith(icon);
+    }
+    if (homeSymbols?.size) {
+      const groups = Array.from(homeSymbols.values(), ({ id, paths }) => `<g id="${id}">${paths}</g>`);
+      $('body').append('<svg aria-hidden="true" focusable="false" width="0" height="0" style="position:absolute"><defs>'
+        + groups.join('') + '</defs></svg>');
     }
 
     const manifest = $('#stellar-runtime-config');

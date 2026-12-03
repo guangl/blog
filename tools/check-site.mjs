@@ -142,6 +142,17 @@ for (const file of pages) {
       && $(link).find('.ui-collection__description').text().trim()),
       'Homepage topic directory must render category links with descriptions');
     report($('article a[href="/notebooks/"]').length > 0, 'Homepage is missing its notebooks link');
+    $('svg use[href^="#home-icon-"]').each((_, use) => {
+      const target = $(use).attr('href');
+      report($(target).children().length > 0, `Homepage icon has no drawing: ${target}`);
+    });
+    $('.brand-image img[no-lazy]').each((_, image) => {
+      const webp = $(image).siblings('source[type="image/webp"]');
+      const candidates = (webp.attr('srcset') || '').split(',').map(entry => entry.trim().split(/\s+/));
+      report(candidates.map(([, density]) => density).join(' ') === '1x 2x 3x',
+        'Homepage brand image is missing a display density');
+      for (const [src] of candidates) localTarget(src, url, path);
+    });
     // 阅读锚点本身两态都要有：Hero 关闭时主题仍会输出它，正文从这里开始。
     report($('#start').length === 1, 'Homepage reading anchor is missing');
     // `inject.head_end` 里的图标链接与 Hero 对比度遮罩，删了就要在这里报出来
@@ -184,30 +195,44 @@ for (const file of pages) {
   const imagesWithoutAlt = $('img').filter((_, image) => $(image).attr('alt') === undefined);
   report(imagesWithoutAlt.length === 0,
     `${path}: ${imagesWithoutAlt.length} image(s) without an alt attribute`);
-  const galleryFirstPhoto = path === 'gallery/index.html'
-    ? $('.gallery img.gallery-photo').first()[0] : null;
-  if (galleryFirstPhoto) {
-    report($(galleryFirstPhoto).attr('fetchpriority') === 'high',
-      'Gallery first visible photo must have high fetch priority');
+  let firstPhoto;
+  if (path === 'gallery/index.html') firstPhoto = $('.gallery img.gallery-photo').first()[0];
+  if (path === 'index.html' && !homeHeroEnabled) {
+    const picture = $('article .tag-plugin.grid picture').first();
+    firstPhoto = picture.children('img')[0];
+    if (firstPhoto) {
+      const source = picture.children('source').first();
+      const preload = $('head link[rel="preload"][as="image"]');
+      report(preload.length === 1 && preload.attr('type') === source.attr('type')
+        && preload.attr('imagesrcset') === source.attr('srcset') && !preload.attr('href')
+        && preload.attr('fetchpriority') === 'high', 'Homepage photo preload must match the preferred source');
+      report(Boolean(preload.attr('imagesizes')) && picture.children('source, img').toArray()
+        .every(node => $(node).attr('sizes') === preload.attr('imagesizes')),
+        'Homepage photo preload and picture sizes must agree');
+    }
+  }
+  if (firstPhoto) {
+    report($(firstPhoto).attr('fetchpriority') === 'high',
+      `${path}: first visible photo must have high fetch priority`);
   }
   // 图片优化管线：改写过的图必须是 <picture> + srcset，且带尺寸（避免 CLS）
   $('picture > img').each((_, image) => {
     const $image = $(image);
-    report(Boolean($image.attr('srcset')), `${path}: <picture> img without srcset: ${$image.attr('src')}`);
+    if (!$image.closest('.brand-image').length) {
+      report(Boolean($image.attr('srcset')), `${path}: <picture> img without srcset: ${$image.attr('src')}`);
+    }
     report(Boolean($image.attr('width')) && Boolean($image.attr('height')),
       `${path}: <picture> img without width/height: ${$image.attr('src')}`);
-    report($(image).attr('loading') === (image === galleryFirstPhoto ? 'eager' : 'lazy'),
-      `${path}: <picture> img has incorrect loading priority: ${$image.attr('src')}`);
     report(!$image.attr('data-src'), `${path}: <picture> img still carries the theme's data-src`);
   });
-  // 首屏相册照片与首页头像立即加载，其余静态图片使用原生懒加载。
+  // 首页 / 相册的首屏照片与首页头像立即加载，其余静态图片使用原生懒加载。
   // data: 占位图保留给主题动态图片的兼容适配器。
   $('img').each((_, image) => {
     const $image = $(image);
     if (/^data:/i.test($image.attr('src') || '')) return;
     const firstScreenAvatar = path === 'index.html' && $image.is('[no-lazy]')
       && $image.attr('src') === '/images/avatar.png';
-    report($image.attr('loading') === (firstScreenAvatar || image === galleryFirstPhoto ? 'eager' : 'lazy'),
+    report($image.attr('loading') === (firstScreenAvatar || image === firstPhoto ? 'eager' : 'lazy'),
       `${path}: incorrect image loading priority: ${$image.attr('src')}`);
   });
   report($('style[data-stellar-critical]').text().length > 0,

@@ -102,15 +102,26 @@ hexo.extend.filter.register('after_generate', async () => {
     return Buffer.concat(chunks).toString('utf8');
   };
   const source = await readRoute('css/main.css');
+  const icons = minify(await readRoute('css/stellar-icons.css'));
   const tree = postcss.parse(source);
-  const full = minify(source);
+  const full = minify(source + '\n' + icons);
   const hash = crypto.createHash('sha256').update(full).digest('hex').slice(0, 16);
   const asset = `site-assets/main.${hash}.css`;
   hexo.route.set(asset, full);
   const href = hexo.extend.helper.get('url_for').call(hexo, asset);
-  const icons = minify(await readRoute('css/stellar-icons.css'));
-  const avatar = await sharp(path.join(hexo.source_dir, 'images/avatar.png')).metadata();
+  const avatarPath = path.join(hexo.source_dir, 'images/avatar.png');
+  const avatar = await sharp(avatarPath).metadata();
   const avatarHref = hexo.extend.helper.get('url_for').call(hexo, 'images/avatar.png');
+  // The same logo appears in the 32px top bar and the 96px sidebar. Sharing
+  // density candidates lets both images use one request at each display scale.
+  const avatarVariants = await Promise.all([1, 2, 3].map(async density => {
+    const image = await sharp(avatarPath).resize({ width: 96 * density, withoutEnlargement: true })
+      .webp({ quality: 84 }).toBuffer();
+    const hash = crypto.createHash('sha256').update(image).digest('hex').slice(0, 16);
+    const route = `images/brand-avatar.${hash}.webp`;
+    hexo.route.set(route, image);
+    return `${hexo.extend.helper.get('url_for').call(hexo, route)} ${density}x`;
+  }));
 
   for (const route of hexo.route.list().filter(name => name.endsWith('.html'))) {
     const $ = load(await readRoute(route));
@@ -130,7 +141,12 @@ hexo.extend.filter.register('after_generate', async () => {
     });
 
     $('img[no-lazy]').filter((_, image) => $(image).attr('src') === avatarHref)
-      .attr('width', String(avatar.width)).attr('height', String(avatar.height));
+      .attr('width', String(avatar.width)).attr('height', String(avatar.height))
+      .filter('.brand-image img').each((_, image) => {
+        $(image).wrap('<picture></picture>').before($('<source>').attr({
+          type: 'image/webp', srcset: avatarVariants.join(', ')
+        }));
+      });
 
     // The first album photo is visible on both mobile and desktop. Let the
     // preload scanner discover it before layout-dependent lazy loading runs.
@@ -147,11 +163,13 @@ hexo.extend.filter.register('after_generate', async () => {
       + `<noscript><link rel="stylesheet" href="${href}"></noscript>`);
     $('link[rel="preload"][as="style"][href]').filter((_, link) =>
       /\/css\/main\.css(?:\?|$)/.test($(link).attr('href'))).remove();
-    // Icon custom properties are tiny and must preserve their later position in
-    // the cascade, after the site's injected styles.
+    // The home page has no decorative heading or quote masks. Deliver those
+    // SVG data URLs with the full stylesheet unless initial styles need them.
+    const inlineIcons = route !== 'index.html' || $('style').text().includes('--icon-')
+      || $('[style*="--icon-"]').length > 0;
     $('link[rel="stylesheet"][href]').filter((_, link) =>
       /\/css\/stellar-icons\.css(?:\?|$)/.test($(link).attr('href')))
-      .replaceWith(`<style data-stellar-icons>${icons.replace(/<\/style/gi, '<\\/style')}</style>`);
+      .replaceWith(inlineIcons ? `<style data-stellar-icons>${icons.replace(/<\/style/gi, '<\\/style')}</style>` : '');
     hexo.route.set(route, $.html());
   }
 }, 120);

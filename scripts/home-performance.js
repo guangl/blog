@@ -41,5 +41,26 @@ hexo.extend.filter.register('after_generate', async () => {
     .removeClass('data-service ds-ghinfo').removeAttr('data-api');
   $('img[no-lazy]').attr('loading', 'eager').attr('width', '280').attr('height', '280');
 
+  // On wide desktops the 800px article gives each grid cell up to 376px.
+  // With narrower sidebars or a single column the cell can grow to just
+  // under 576px (two 280px columns plus their 16px gap). Use that upper
+  // bound through tablet layouts, including when the reader toggles a sidebar.
+  const picture = $('article .tag-plugin.grid picture').first();
+  if (picture.length && !$('.wiki-hero').length) {
+    const sizes = '(min-width: 1280px) 376px, min(100vw, 576px)';
+    picture.children('source, img').attr('sizes', sizes);
+    picture.children('img').attr('loading', 'eager').attr('fetchpriority', 'high');
+
+    // Offer only the first format. Browsers without it fall through to the
+    // picture. Omitting href avoids a second request on older preload scanners.
+    const source = picture.children('source').first();
+    if (source.attr('srcset')) {
+      $('meta[name="viewport"]').after($('<link>').attr({
+        rel: 'preload', as: 'image', type: source.attr('type'), fetchpriority: 'high',
+        imagesrcset: source.attr('srcset'), imagesizes: sizes
+      }));
+    }
+  }
+
   hexo.route.set('index.html', $.html());
 }, 100);
