@@ -231,10 +231,10 @@ function classify(html, offset, className) {
   if (/post-cover[^>]*>\s*$/.test(before)) {
     return { sizes: "(max-width: 576px) 100vw, (max-width: 992px) 50vw, 360px" };
   }
-  // 相册页的网格（scripts/gallery.js 注入，size=xl 固定两列）：不按网格给尺寸的话，
+  // 相册页的网格（scripts/gallery.js 注入，窄屏单列、宽屏两列）：不按网格给尺寸的话，
   // 手机会去下 1600px 的那一档。类名由注入方显式写上，比猜父容器可靠。
   if (/(^|\s)gallery-photo(\s|$)/.test(className)) {
-    return { sizes: "(max-width: 992px) 50vw, 330px" };
+    return { sizes: "(max-width: 575px) 100vw, (max-width: 992px) 50vw, 330px" };
   }
   return { sizes: "(max-width: 992px) 100vw, 860px" };
 }

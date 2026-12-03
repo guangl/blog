@@ -178,7 +178,7 @@ for (const file of pages) {
   report(imagesWithoutAlt.length === 0,
     `${path}: ${imagesWithoutAlt.length} image(s) without an alt attribute`);
   const galleryFirstPhoto = path === 'gallery/index.html'
-    ? $('img.gallery-photo[data-fancybox="gallery-site"]').first()[0] : null;
+    ? $('.gallery img.gallery-photo').first()[0] : null;
   if (galleryFirstPhoto) {
     report($(galleryFirstPhoto).attr('fetchpriority') === 'high',
       'Gallery first visible photo must have high fetch priority');
@@ -519,26 +519,64 @@ for (const [slug, params] of Object.entries(photosData)) {
   }
 }
 
-// 相册页（scripts/gallery.js）：占位符必须被替换成真正的网格，而且每篇有图的文章
-// 都要在相册里出现——漏掉一篇比样式出错更难发现。
 const galleryHtml = readFileSync(resolve(output, 'gallery/index.html'), 'utf8');
-report(!galleryHtml.includes('<!-- gallery -->'), 'gallery/index.html still contains the gallery placeholder');
-report(galleryHtml.includes('tag-plugin gallery'), 'gallery/index.html is missing the gallery grid');
-// 逐条解码 href 的 pathname（不要整体 decodeHTML，正文里的 `100%` 之类会抛 URIError）
+report(!/<!--\s*gallery(?:-[\w-]+)?\s*-->/.test(galleryHtml), 'gallery/index.html still contains a gallery placeholder');
 const $gallery = load(galleryHtml);
-const galleryLinks = $gallery('a[href]').toArray().map(element => {
-  try {
-    return decodeURI(new URL($gallery(element).attr('href'), site).pathname);
-  } catch {
-    return '';
-  }
+const galleryItems = [];
+const groupIds = $gallery('h2#photography, h2#illustrations').map((_, node) => node.attribs.id).get();
+report(groupIds.join(',') === 'photography,illustrations', 'Gallery must show photography before illustrations');
+report($gallery('article a[href="#illustrations"]').length > 0, 'Gallery is missing its jump link to illustrations');
+for (const group of groupIds) {
+  const section = $gallery(`h2#${group}`).nextUntil('h2');
+  const grid = section.filter('.gallery');
+  report(grid.find('img.gallery-photo').length > 0 || section.text().includes('暂无图片'),
+    `Gallery group needs images or an empty-state message: ${group}`);
+  grid.find('img.gallery-photo').each((_, node) => {
+    const image = $gallery(node);
+    const zoom = image.closest('a[href]');
+    const caption = image.closest('figure').find('figcaption');
+    const source = caption.find('a[href]');
+    const alt = image.attr('alt')?.trim();
+    report(zoom.attr('data-fancybox') === `gallery-${group}` && zoom.attr('tabindex') !== '-1',
+      `Gallery image needs a keyboard-accessible link in its lightbox group: ${alt}`);
+    report(Boolean(alt) && caption.text().includes(alt) && source.length === 1 && Boolean(source.text().trim()),
+      `Gallery image needs a description and an article link: ${alt}`);
+    galleryItems.push({ group, alt, href: new URL(zoom.attr('href') || '', site).href,
+      article: new URL(source.attr('href') || '', site).href });
+  });
+}
+// 只认卡片的原文链接，避免侧栏的最近文章掩盖漏图；sitemap 的图片记录不含默认社交卡片。
+sitemap('url').has('image\\:image').each((_, node) => {
+  const url = sitemap(node).children('loc').text().trim();
+  report(galleryItems.some(item => item.article === url), `Article missing from the gallery: ${url}`);
 });
-for (const article of articles) {
-  const declared = (Array.isArray(article.image) ? article.image : [article.image])
-    .filter(value => typeof value === 'string' && value.length > 0);
-  if (declared.length === 0) continue;
-  report(galleryLinks.includes(decodeURI(new URL(article.url).pathname)),
-    `Article missing from the gallery: ${article.headline}`);
+// Atom 保留正文里的预览图、原图链接和替代文本，可直接对照，图片数量随文章变化。
+const categoryRoot = new URL(`${config.category_dir}/`, site).href;
+for (const entry of feed('entry').toArray()) {
+  const url = feed(entry).attr('xml:base');
+  if (!url) continue;
+  const isPhoto = feed(entry).children('category').toArray().some(node =>
+    node.attribs.term === '摄影' && node.attribs.scheme?.startsWith(categoryRoot));
+  const items = galleryItems.filter(item => item.article === url);
+  report(items.every(item => item.group === (isPhoto ? 'photography' : 'illustrations')),
+    `Gallery article is in the wrong group: ${url}`);
+  const article = load(feed(entry).children('content').text());
+  const seen = new Set();
+  article('img[src]').each((_, node) => {
+    const image = article(node);
+    const imageUrl = new URL(image.attr('src'), url);
+    const src = imageUrl.origin + imageUrl.pathname;
+    if (seen.has(src) || !sitemapImageUrls.includes(src)) return;
+    seen.add(src);
+    const link = new URL(image.closest('a[href]').attr('href') || src, url);
+    const localImage = link.origin === site.origin && link.pathname.startsWith(config.root)
+      && /\.(?:avif|webp|png|jpe?g|gif|svg)$/i.test(link.pathname)
+      && existsSync(resolve(output, decodeURIComponent(link.pathname.slice(config.root.length))));
+    const original = localImage ? link.origin + link.pathname : src;
+    const alt = image.attr('alt')?.trim();
+    report(items.some(item => item.href === original && (!alt || item.alt === alt)),
+      `Gallery lost the image description or original link: ${src}`);
+  });
 }
 
 // 站内自定义图标（source/_data/icons.yml）：顶栏用了 default:camera，图标集里没有

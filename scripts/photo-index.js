@@ -22,25 +22,15 @@
 const fs = require("fs");
 const path = require("path");
 
-const IMG_SRC_PATTERN = /<img\b[^>]*\bsrc="([^"]+)"/gi;
+const { load } = require("cheerio");
 const SOURCE_IMAGE = /\.(?:jpe?g|png)$/i;
-
-function decodeEntities(value) {
-  return String(value)
-    .replace(/&#x2F;|&#47;/gi, "/")
-    .replace(/&quot;|&#34;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&");
-}
 
 /** 把正文里的 src 变成站点根相对路径；外链与 data: 返回 null。 */
 function toSitePath(value, base) {
   if (typeof value !== "string" || value.length === 0) return null;
   let url;
   try {
-    url = new URL(decodeEntities(value), base);
+    url = new URL(value, base);
   } catch {
     return null;
   }
@@ -52,16 +42,19 @@ function toSitePath(value, base) {
   }
 }
 
-/** 正文里按出现顺序排列的图片路径（去重）。 */
-function contentImagePaths(post) {
-  const found = [];
-  const pattern = new RegExp(IMG_SRC_PATTERN.source, "gi");
-  let match;
-  while ((match = pattern.exec(post.content || "")) !== null) {
-    const src = toSitePath(match[1], post.permalink);
-    if (src && !found.includes(src)) found.push(src);
+/** 正文里按出现顺序排列的站内图片，以及作者给出的描述和大图链接。 */
+function contentImages(post) {
+  const $ = load(post.content || "", null, false);
+  const found = new Map();
+  for (const node of $("img[src]").toArray()) {
+    const image = $(node);
+    const src = toSitePath(image.attr("src"), post.permalink);
+    if (!src || found.has(src)) continue;
+    const href = toSitePath(image.closest("a[href]").attr("href"), post.permalink);
+    const linkedImage = href && /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(href) ? href : null;
+    found.set(src, { src, alt: (image.attr("alt") || "").trim(), linkedImage });
   }
-  return found;
+  return [...found.values()];
 }
 
 /** front-matter 的 cover，没有就返回 null。 */
@@ -101,4 +94,4 @@ function sourceImageFiles(hexo, post) {
     .map(name => path.join(dir, name));
 }
 
-module.exports = { contentImagePaths, coverPath, routeExists, sourceImageFiles, toSitePath };
+module.exports = { contentImages, coverPath, routeExists, sourceImageFiles, toSitePath };

@@ -135,7 +135,7 @@ hexo.extend.filter.register('after_generate', async () => {
     // The first album photo is visible on both mobile and desktop. Let the
     // preload scanner discover it before layout-dependent lazy loading runs.
     if (route === 'gallery/index.html') {
-      $('img.gallery-photo[data-fancybox="gallery-site"]').first()
+      $('.gallery img.gallery-photo').first()
         .attr('loading', 'eager').attr('fetchpriority', 'high');
     }
 
