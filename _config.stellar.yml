@@ -287,4 +287,23 @@ inject:
         --text-banner: #fff !important;
         --text-banner-theme: #fff !important;
       }
+      .home-topics .ui-collection {
+        --ui-grid-min: 13rem;
+        --ui-collection-gap: 1.5rem;
+        --ui-item-padding-x: .375rem;
+        --ui-item-muted: var(--text-p2);
+        grid-auto-rows: 1fr;
+        row-gap: 0;
+      }
+      .home-topics .ui-collection[data-variant="summary"] .ui-collection__item {
+        align-items: center;
+        padding-block: .75rem;
+        border-radius: 0;
+        border-block-end-color: var(--text-meta);
+      }
+      .home-topics .ui-collection__title {
+        color: var(--text-p1);
+        font-size: 1rem;
+        line-height: 1.5;
+      }
     </style>

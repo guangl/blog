@@ -11,6 +11,7 @@ const config = Object.assign({}, ...['_config.yml', ...process.argv.slice(2)]
   .map(path => yaml.load(readFileSync(path, 'utf8'))));
 const output = resolve(config.public_dir);
 const site = new URL(config.url.replace(/\/?$/, '/'));
+const categoryRoot = new URL(`${config.category_dir}/`, site).href;
 const errors = [];
 const report = (condition, message) => { if (!condition) errors.push(message); };
 
@@ -135,6 +136,12 @@ for (const file of pages) {
       report($('.wiki-hero').length === 0,
         'Homepage still renders the wiki hero although hero.enabled is false');
     }
+    const topics = $('article nav.home-topics a[href]');
+    report(topics.length > 0 && topics.toArray().every(link =>
+      new URL($(link).attr('href'), site).href.startsWith(categoryRoot)
+      && $(link).find('.ui-collection__description').text().trim()),
+      'Homepage topic directory must render category links with descriptions');
+    report($('article a[href="/notebooks/"]').length > 0, 'Homepage is missing its notebooks link');
     // 阅读锚点本身两态都要有：Hero 关闭时主题仍会输出它，正文从这里开始。
     report($('#start').length === 1, 'Homepage reading anchor is missing');
     // `inject.head_end` 里的图标链接与 Hero 对比度遮罩，删了就要在这里报出来
@@ -551,7 +558,6 @@ sitemap('url').has('image\\:image').each((_, node) => {
   report(galleryItems.some(item => item.article === url), `Article missing from the gallery: ${url}`);
 });
 // Atom 保留正文里的预览图、原图链接和替代文本，可直接对照，图片数量随文章变化。
-const categoryRoot = new URL(`${config.category_dir}/`, site).href;
 for (const entry of feed('entry').toArray()) {
   const url = feed(entry).attr('xml:base');
   if (!url) continue;

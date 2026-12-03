@@ -318,7 +318,7 @@ bun run favicon
 
 主题固定为 Stellar `2.0.0`，导航、搜索、外观切换和 SEO 使用 v2 原生配置。站点使用 `minimal` 外观预设。主菜单在顶部，搜索在左栏。首页、关于和订阅页共用左侧站内导航与右侧本文目录。文章列表（`/posts/`）通过原生标签云浏览常用标签，DBA 手记通过展开的标签树浏览笔记。
 
-首页与 `source/about/`、`source/subscribe/` 组成名为 `home` 的 Wiki 集合（`source/_data/wiki/home.yml`）：这三个页面用 `collection` 声明 `profile: wiki`，`navigation.tree` 决定左栏文档树的章节与顺序。文档树条目是相对站点根的源路径，例如 `/index.html`、`about/`、`subscribe/`；集合的 `route.path` 为 `/`，主题会去掉前缀斜杠后再拼接，因此这三条键分别解析为 `/`、`about`、`subscribe`。首页 `permalink: /` 保证根目录输出。作品和主题入口在 `source/index.md` 使用 Stellar 的 `grid` 和 `navbar` 标签排版。可对照[桌面浅色预览](docs/images/home-desktop.webp)和[手机深色预览](docs/images/home-mobile.webp)调整内容。
+首页与 `source/about/`、`source/subscribe/` 组成名为 `home` 的 Wiki 集合（`source/_data/wiki/home.yml`）：这三个页面用 `collection` 声明 `profile: wiki`，`navigation.tree` 决定左栏文档树的章节与顺序。文档树条目是相对站点根的源路径，例如 `/index.html`、`about/`、`subscribe/`；集合的 `route.path` 为 `/`，主题会去掉前缀斜杠后再拼接，因此这三条键分别解析为 `/`、`about`、`subscribe`。首页 `permalink: /` 保证根目录输出。首页作品使用 Stellar 的 `grid` 和 `navbar` 标签。「按主题阅读」复用主题的摘要列表，宽屏双列、窄屏单列，分类名和简介在 `source/index.md` 的 `home_topics` 区块中维护。可对照[桌面深色预览](docs/images/home-desktop.webp)和[手机浅色预览](docs/images/home-mobile.webp)调整内容。
 
 ## 公式、图表与时间线
 
@@ -442,7 +442,7 @@ bun run seo:ping       # 推送 IndexNow
 | `photo-index.js` | 上面两个插件共用的「这篇文章有哪些照片」工具 |
 | `sitemap-extras.js` | 图片 sitemap 与 `/posts/` 补进 `sitemap.xml`（见 [搜索引擎收录](#搜索引擎收录)） |
 
-`_config.stellar.yml` 的 `inject.head_end` 负责两件事：图标链接（`favicon.ico` 与 `apple-touch-icon.png`）和首页 Hero 的对比度修正（Hero 现在关着，这段是休眠的，见上文）。
+`_config.stellar.yml` 的 `inject.head_end` 包含首页分类目录的局部排版、图标链接（`favicon.ico` 与 `apple-touch-icon.png`）和首页 Hero 的对比度修正（Hero 现在关着，这段是休眠的，见上文）。
 
 Hero 这段是**纠错后重写的**，值得记一笔：README 原先声称「图片英雄没有遮罩、已通过 `inject.head_end` 补到 3.4:1 / 5.1:1」，但 `git log -S 'inject:' -- _config.stellar.yml` 显示这个配置**从来没有存在过**，它引用的选择器 `.wiki-cover-background-overlay` 在 Stellar 2.0 的图片英雄里也已改写成「底部渐隐到底色」的纯渐变。也就是说这条「已修复」是假的。2026-10-17 用无头 Chrome 重新实测：小字（简介、导航、按钮）2.56:1，大标题 3.6:1。真正修好后的数字是全部 6.27:1（主按钮反色后 21:1），做法是在模糊层与渐隐层之间插一层 `rgba(0,0,0,.30)` 伪元素遮罩，并把 Hero 文字用 `!important` 一律钉成白色。**同一天晚些时候 Hero 被整个关掉了**，这段规则随之休眠；把 Hero 加回来时记得用 `bun run browser:a11y` 复量。
 

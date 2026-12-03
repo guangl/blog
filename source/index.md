@@ -30,28 +30,14 @@ comments:
 
 ## 按主题阅读
 
-{% grid bg:box w:200px gap:12px %}
-<!-- cell -->
-**摄影与随笔**
-
-江滩长曝光、月相与拍摄记录，也写对新闻和日常生活的观察。
-
-{% navbar [摄影](/categories/摄影/) [随笔](/categories/随笔/) %}
-<!-- cell -->
-**家庭设备与网络**
-
-从 NAS、Mac mini 上的家庭服务，到家里用的网络、分流与 DNS。
-
-{% navbar [Homelab](/categories/Homelab/) [网络](/categories/网络/) %}
-<!-- cell -->
-**开发工具与数据库**
-
-编辑器与日常工作流，以及达梦 SQL 日志与排障工具。
-
-{% navbar [开发工具](/categories/开发工具/) [数据库](/categories/数据库/) %}
-{% endgrid %}
-
-[DBA 手记](/notebooks/)里还收录了日常查询与调优笔记。
+{% home_topics %}
+摄影: 江滩长曝光与月相
+随笔: 新闻与日常观察
+Homelab: NAS 与家庭服务
+网络: 家庭网络与 DNS 分流
+开发工具: 编辑器与日常工作流
+数据库: 达梦 SQL 与排障
+{% endhome_topics %}
 
 ## 最新文章
 
@@ -59,4 +45,4 @@ comments:
 
 ## 浏览与订阅
 
-{% navbar [所有文章](/posts/) [按标签探索](/tags/) [文章归档](/archives/) [订阅更新](/subscribe/) [关于我](/about/) %}
+{% navbar [所有文章](/posts/) [按标签探索](/tags/) [文章归档](/archives/) [DBA手记](/notebooks/) [订阅更新](/subscribe/) [关于我](/about/) %}
