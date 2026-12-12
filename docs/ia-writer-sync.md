@@ -70,9 +70,9 @@ ai_label: reviewed
 - 路径 `source/_posts/<slug>.md`，`slug` 默认是中文标题转拼音（`slug_mode: pinyin`，可改 `title` / `hash`）；
 - front-matter 只写 Stellar 认识的键：`title`、`date`、`updated`、`categories`、`tags`、`description`、`cover`、`article.ai_label`；
 - 图片放 `source/_posts/<slug>/`，文件名统一成 `<slug>-1.jpg`、`<slug>-2.png`……按出现顺序编号：相机的 `IMG_4821.HEIC`、手机的「截屏 2026-10-28 下午4.32.11.png」这类名字带空格和中文，进 URL 要编码、排序也没法看。`.jpeg` 统一成 `.jpg`，同一张图引用两次共用一个名字，子目录里的图会被拉平（不会丢，靠编号区分）；
-- 正文里的引用会跟着改名，后续由 `scripts/image-pipeline.js` 生成多种尺寸；
+- 正文里的引用会跟着改名，后续由 `lib/image-variants.js` 生成多种尺寸；
 - `.heic` / `.heif` / `.tif` / `.tiff` 同步时**直接转成 JPEG**，不会把打不开的图搬到线上：HEIC 只有 Safari 认、TIFF 一个浏览器都不认。TIFF 用 sharp 读；HEIC/HEIF 的 HEVC sharp 解不了（预编译库只带 AVIF），退回 macOS 自带的 `sips`（系统解码器，iPhone 的 10-bit HEIC 也能读），再用 sharp 收尾：长边封顶 3840、按 EXIF 方向摆正、**不保留任何元数据**（EXIF 里的 GPS 不进 Git）。转换失败时会提示先在 iA Writer 里导出成 JPEG——那种情况通常是没有 `sips` 的非 macOS 环境；
-- 为什么落到 JPEG 而不是更小的 AVIF/WebP：`scripts/image-pipeline.js` 只接管 `.jpg` / `.png` 主图，AVIF/WebP/多尺寸变体都是它构建时按档生成的（产物、不进仓库）。直接存 AVIF 当主图，构建就认不出来，既没有 `srcset` 也没有兜底。JPEG 编码参数和 `tools/optimize-images.mjs` 的重压保持一致（q90 mozjpeg 渐进式、长边 3840）。截图、线稿、带透明通道的图本该是 PNG；带 alpha 的 TIFF 被转成 JPEG 时透明会变黑，工具会打一行「注意」提示改存 PNG；
+- 为什么落到 JPEG 而不是更小的 AVIF/WebP：`lib/image-variants.js` 只接管 `.jpg` / `.png` 主图，AVIF/WebP/多尺寸变体都是它构建时按档生成的（产物、不进仓库）。直接存 AVIF 当主图，构建就认不出来，既没有 `srcset` 也没有兜底。JPEG 编码参数和 `tools/optimize-images.mjs` 的重压保持一致（q90 mozjpeg 渐进式、长边 3840）。截图、线稿、带透明通道的图本该是 PNG；带 alpha 的 TIFF 被转成 JPEG 时透明会变黑，工具会打一行「注意」提示改存 PNG；
 - 正文第一张图自动当 `cover`（`auto_cover: true`），没有图就不写 cover，主题会用兜底图。
 
 ## 状态文件与幂等

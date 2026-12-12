@@ -205,13 +205,7 @@ features:
   lazy_loading:
     transition: fade
     auto_aspect_ratio: true
-  # 主题自带的图片预处理：扫页面里的 <img>，用 sharp 算尺寸与平均色，结果存到
-  # source/_data/caches/images_metadata.json。**默认是开的**（主题 _config.yml 里
-  # enabled: true），本站要显式关掉——图片已经由 scripts/image-pipeline.js 接管：
-  # 尺寸写成 <picture> 里 img 的 width/height，懒加载改用原生 loading，
-  # 不再需要「平均色占位图」那套。两者同时开会互相打架：主题在 after_generate
-  # 扫产物时遇到本站生成的变体路径（那是磁盘文件、不是 Hexo 路由），
-  # 每个变体都会报一条「Local image route not found」并白跑一遍 sharp 分析。
+  # lib/pages/images.js 已提供尺寸、懒加载和响应式图片，避免主题重复处理。
   image_optimization:
     enabled: false
 

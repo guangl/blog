@@ -94,7 +94,7 @@ bun run notes:sync   # 写入 source/_posts/ 并构建自检（不 commit、不�
 - 同一张图在正文引用两次只复制一份、共用一个名字；子目录里的图会被拉平到文章资源目录，不会丢，靠编号区分。
 - 正文里的 `![]()` 引用跟着改名，`cover` 用新的第一张图。图片要在 slug 定下来之后才编号，所以改标题或改 `slug` 时资源名会一起变——旧文章和旧资源目录会被挪走，`date` 保持不变，输出里标黄色「改名」，不会在 `source/_posts/` 留下孤儿。
 - `.heic` / `.heif` / `.tif` / `.tiff` 同步时自动转成 JPEG（HEIC 只有 Safari 认、TIFF 谁都不认）：TIFF 走 sharp，HEIC/HEIF 走 macOS 自带的 `sips`，再用 sharp 收尾——长边封顶 3840、按 EXIF 摆正方向、q90 渐进式、不留任何元数据（GPS 不进 Git）。转换失败才提示手动导出。
-- 仓库里的主图只用 JPEG 或 PNG：构建管线（[`scripts/image-pipeline.js`](scripts/image-pipeline.js)）只认这两种，AVIF/WebP 那些更小的格式是它在构建时按 480/960/1600 等档生成的（写进产物、不进仓库）。把 AVIF 直接存进 `source/` 等于既没有变体也没有兜底，还多一次有损。所以照片转 JPEG，截图/线稿/带透明的图用 PNG——带 alpha 的 TIFF 转 JPEG 会把透明压成黑底，工具会单独提示改存 PNG。
+- 仓库里的主图只用 JPEG 或 PNG：构建管线（[`lib/image-variants.js`](lib/image-variants.js)）只认这两种，AVIF/WebP 那些更小的格式是它在构建时按 480/960/1600 等档生成的（写进产物、不进仓库）。把 AVIF 直接存进 `source/` 等于既没有变体也没有兜底，还多一次有损。所以照片转 JPEG，截图/线稿/带透明的图用 PNG——带 alpha 的 TIFF 转 JPEG 会把透明压成黑底，工具会单独提示改存 PNG。
 - 纯图片笔记没有正文可摘时，`description` 用图片的 `alt` 兜底（去重后最多 3 条），否则每页必需的 meta description 会是空的，`bun run check` 直接失败。
 
 拍摄参数**不写在 front-matter 里**：Stellar 2.0 的 front-matter schema 是封闭的，多一个 `photo:` 会被判成未知字段丢掉、并每次构建告警一行。写在 [`source/_data/photos.yml`](source/_data/photos.yml)，键是文章文件名（slug）：
@@ -116,7 +116,7 @@ hankou-river-beach:
 
 ## 图片
 
-照片是本站的主体，构建期由 `scripts/image-pipeline.js` 统一处理，**不需要手工导出多份尺寸**：只要把图放进文章资源目录，构建时会按 `480 / 960 / 1600`（超过 2560 的源图封顶 2560）生成 JPEG / WebP / AVIF 变体，写进产物目录（`public/` 与 `public-domain/` 都不提交进仓库），并把正文里的 `<img>` 改写成 `<picture>`：
+构建时，`lib/image-variants.js` 生成照片变体，`lib/pages/images.js` 负责页面标记。**不需要手工导出多份尺寸**：只要把图放进文章资源目录，构建时会按 `480 / 960 / 1600`（超过 2560 的源图封顶 2560）生成 JPEG / WebP / AVIF 变体，写进产物目录（`public/` 与 `public-domain/` 都不提交进仓库），并把正文里的 `<img>` 改写成 `<picture>`：
 
 - 浏览器支持 AVIF 就用 AVIF，其次 WebP，最后才回退 JPEG；
 - `<source>` 带 `srcset` + `sizes`，手机不会去下 1600px 的图；
@@ -127,7 +127,7 @@ hankou-river-beach:
 
 只处理「页面上真的用 `<img>` 显示出来」的图。正文里 `[![…](preview.jpg)](main.jpg)` 的链接目标（`main.jpg`）不生成变体——为一张 7008px 的原图编码 4K AVIF 是纯浪费。实测效果：正文图在手机上从 137KB 降到 9.4KB，列表页封面从 60KB 降到 4KB。
 
-主题自带的图片预处理（`features.image_optimization`，默认开启）在 `_config.stellar.yml` 里被显式关掉了：它会在 `after_generate` 扫产物、用 sharp 算尺寸与平均色存进 `source/_data/caches/images_metadata.json`，遇到本站生成的变体路径会报「Local image route not found」并白跑一遍分析。尺寸与懒加载由上面的管线负责，两者同时开只会互相打架。
+图片变体通过 Hexo 路由提供，本地预览和静态构建使用相同的地址。每次生成时，同一张图只编码一次。增量构建会复用产物目录中比原图新的变体。为避免重复处理，`_config.stellar.yml` 关闭了主题自带的 `features.image_optimization`。
 
 `source/` 里的**原图**不会被自动改动。想压小体积用：
 
@@ -166,14 +166,14 @@ bun run images:compress   # 真正重压（长边 >3840 或 >1.5MB 的 JPEG）
 
 Markdown 图片的描述会出现在缩略图下方和灯箱中。使用 `[![描述](preview.jpg)](main.jpg)` 时，相册展示预览图，点选后打开站内大图。图下的文章标题链接可回到原文。灯箱支持在当前分组内翻页，关闭 JavaScript 时仍可通过图片链接查看大图。
 
-相册在窄屏上单列展示，宽屏用两列。`scripts/image-pipeline.js` 为 `.gallery-photo` 的 `srcset` 设置对应的 `sizes`。生成逻辑与页面入口分别在 [`scripts/gallery.js`](scripts/gallery.js) 和 [`source/gallery/index.md`](source/gallery/index.md)。
+相册在窄屏上单列展示，宽屏用两列。`lib/pages/images.js` 为 `.gallery-photo` 的 `srcset` 设置对应的 `sizes`。生成逻辑与页面入口分别在 [`scripts/gallery.js`](scripts/gallery.js) 和 [`source/gallery/index.md`](source/gallery/index.md)。
 
 ## 无障碍
 
-`scripts/a11y.js` 在构建期做五件事，都是实测产物发现的问题：
+`lib/pages/accessibility.js` 在构建期做五件事，都是实测产物发现的问题：
 
 1. **每页恰好一个 `h1`**。主题在**开启 Hero 时**首页会输出两个：Hero 大标题和页面标题「欢迎来访」；2026-10-17 关掉 Hero 后只剩页面标题一个。规则仍然是「保留第一个、其余降级为 `h2`」，因为把 Hero 加回来时还需要它。降级不改外观：主题的标题样式挂在 `.title` 类上，与标签名无关（自检会核对降级后仍是 25px）。
-2. **列表页补 `h1`**。`/posts/`、`/archives/`、`/categories/*`、`/tags/*` 原本一个 `h1` 都没有。这里按 canonical 路径推一个语义标题（如「标签：武汉」「2026 年 9 月归档」），插在 `<main>` 开头并用 clip 技巧做**视觉隐藏**——不是 `display:none`，那样会被无障碍树忽略，等于没加。
+2. **列表页补 `h1`**。`/posts/`、`/archives/`、`/categories/*`、`/tags/*` 原本一个 `h1` 都没有。这里按 Hexo 输出路径推一个语义标题（如「标签：武汉」「2026 年 9 月归档」），插在 `<main>` 开头并用 clip 技巧做**视觉隐藏**——不是 `display:none`，那样会被无障碍树忽略，等于没加。
 3. **图片补 `alt`**。卡片封面用同一张卡片里的文章标题；背景类图片（`class` 含 `bg`、位于 `aria-hidden` 容器内）与拿不到标题的一律 `alt=""`（明确表示装饰性，与「完全没有 `alt`」在无障碍树里是两回事）。
 4. **viewport 去掉 `maximum-scale`**。主题在 `layout/_partial/head.ejs` 里写死了 `width=device-width, initial-scale=1, maximum-scale=1`，没有配置项。`maximum-scale=1` 会禁掉双指缩放（Android Chrome 直接生效），WCAG 1.4.4「调整文字大小」不达标——想放大看照片参数的人放不大。现在构建期删掉 `maximum-scale` / `minimum-scale` / `user-scalable` 三个 token，`width` 与 `initial-scale` 原样保留。
 5. **补「跳到主要内容」链接**。主题不提供 skip link，键盘用户每次都要先走完顶栏导航和侧栏（WCAG 2.4.1）。构建期在 `<body>` 之后插入页面里第一个可聚焦元素，指向 `<main id="main">`，并给 `main` 加 `tabindex="-1"`——不加的话部分浏览器只滚动、不移动焦点，屏幕阅读器仍停在原地。样式用「离屏直到聚焦」，不做 `display:none`。
@@ -202,13 +202,13 @@ node tools/browser-check.mjs --shot /tmp/page-{page}.png /   # 顺便存一张�
 
 ## 响应头与缓存
 
-Cloudflare Pages 的 `_headers` 由 `scripts/cloudflare-headers.js` 在构建期写进产物根目录。**不能直接放 `source/_headers`**：Hexo 会忽略 `source/` 下以 `_` 开头的文件和目录，那个文件根本不会被复制进产物。
+Cloudflare Pages 的响应头和缓存策略维护在 `lib/headers.js`。`scripts/cloudflare-headers.js` 将 `_headers` 注册为 Hexo 生成的文件，两种构建配置共用这份策略。**不能直接放 `source/_headers`**：Hexo 会忽略 `source/` 下以 `_` 开头的文件和目录，那个文件根本不会被复制进产物。
 
-`/*` 上挂着安全头：`Strict-Transport-Security`（一年，含子域，暂不进 preload）、`Content-Security-Policy`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Resource-Policy`。CSP 里必须显式放行主题运行时按需加载的第三方来源：`gcore.jsdelivr.net`（脚本：mermaid / marked / vanilla-lazyload；样式：Fancybox 灯箱）、`unpkg.com`（swiper）、`cdnjs.cloudflare.com`（MathJax，含 `font-src`），以及拉取 GitHub 仓库信息的 `connect-src api.github.com`。CSP 目前含 `'unsafe-inline'`（主题有内联脚本与构建期注入的内联样式），它挡不住内联脚本注入，但仍能挡住「本站没有放行的外部来源」。
+`/*` 上挂着安全头：`Strict-Transport-Security`（一年，含子域，暂不进 preload）、`Content-Security-Policy`、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`、`Cross-Origin-Resource-Policy`。CSP 里必须显式放行主题运行时按需加载的第三方来源：`gcore.jsdelivr.net`（脚本：mermaid / marked；样式：Fancybox 灯箱）、`unpkg.com`（swiper）、`cdnjs.cloudflare.com`（MathJax，含 `font-src`），以及拉取 GitHub 仓库信息的 `connect-src api.github.com`。CSP 目前含 `'unsafe-inline'`（主题有内联脚本与构建期注入的内联样式），它挡不住内联脚本注入，但仍能挡住「本站没有放行的外部来源」。
 
 `style-src` 里的 `gcore.jsdelivr.net` 是 2026-10-17 加相册页时补的：主题的 lightbox 扩展只在页面出现 `[data-fancybox]`（相册、以后的图集）时才挂载，并从那里拉 Fancybox 的 CSS。不放行时灯箱样式表会被拦截，而控制台只在打开相册页时才会报——`bun run browser:a11y` 按 `_headers` 起本地服务，正好能提前抓到这种「只有某个页面才踩到」的 CSP 问题。`tools/check-site.mjs` 现在会断言 `style-src` 放行了它。
 
-全站优化由 `scripts/site-styles.js` 与 `scripts/site-scripts.js` 在构建期执行。关键 CSS 按每页 DOM 提取，保留响应式、深色和交互状态，完整 CSS 异步加载并提供禁用 JavaScript 时的回退。共享脚本和运行时基础模块分别打包，小型常用扩展合入运行时。静态图标在构建时填充，搜索提供器在首次点击、聚焦或快捷键打开后加载，图片兼容库在出现动态懒加载图片时加载。图表与灯箱仍按页面需要加载。滚动渐入与卡片光斑、倾斜效果已关闭。
+全站优化由 `scripts/site-pages.js` 统一调度。关键 CSS 按每页 DOM 提取，保留响应式、深色和交互状态，完整 CSS 异步加载并提供禁用 JavaScript 时的回退。共享脚本和运行时基础模块分别打包，小型常用扩展合入运行时。静态图标在构建时填充，搜索提供器在首次点击、聚焦或快捷键打开后加载，图片兼容库在出现动态懒加载图片时加载。图表与灯箱仍按页面需要加载。滚动渐入与卡片光斑、倾斜效果已关闭。
 
 带内容指纹的 `site-assets/*` 缓存一年并设 `immutable`，原始 CSS / JS / 图片缓存一天，允许一周的 `stale-while-revalidate`。`sitemap.xml` / `atom.xml` / `search.json` / `robots.txt` 缓存一小时。这里有两条 Cloudflare 的规则在约束写法，别按直觉改：
 
@@ -225,12 +225,13 @@ Cloudflare Pages 的 `_headers` 由 `scripts/cloudflare-headers.js` 在构建期
 ## 验证与发布
 
 ```bash
+bun run test          # Node 单元测试，包含 DNSPod 校验
 bun run verify
 ```
 
-此命令清理并构建站点，然后检查本地链接与资源、必要页面、规范链接、搜索索引、Atom、站点地图和版权协议。只检查已有生成结果时运行 `bun run check`。
+`bun run verify` 清理并构建站点，然后检查本地链接与资源、必要页面、规范链接、搜索索引、Atom、站点地图和版权协议。只检查已有生成结果时运行 `bun run check`。
 
-自检里还有几组「配置了就必须生效」的硬约束，都是踩过坑之后加的：每页恰好一个 `h1`、每张图都有 `alt`、viewport 里不许有缩放锁、每页要有指向 `#main` 的 skip link、社交卡片图不能是站点头像、`<picture>` 必须带 `srcset` 与尺寸、`_headers` 的安全头与缓存规则齐全、`favicon.ico` / `apple-touch-icon.png` / `/examples/` 必须在产物里、站点地图不许有重复 URL 且带图的文章必须有图片记录。改这些地方时别把自检一起改松——它失败是有原因的。
+自检里还有几组「配置了就必须生效」的硬约束，都是踩过坑之后加的：每页恰好一个 `h1`、每张图都有 `alt`、viewport 里不许有缩放锁、每页要有指向 `#main` 的 skip link、社交卡片图不能是站点头像、`<picture>` 必须带 `srcset` 与尺寸、`_headers` 的安全头与缓存规则齐全、`favicon.ico` / `apple-touch-icon.png` / `/examples/` 必须在产物里、站点地图不许有重复 URL，图片必须嵌在对应文章的 `<url>` 节点内。改这些地方时别把自检一起改松——它失败是有原因的。
 
 ```bash
 bun run verify:domain     # 生成并验证 Cloudflare 上传目录 public-domain/
@@ -255,7 +256,7 @@ node tools/audit-live.mjs --base http://127.0.0.1:4001/   # 换目标（比如�
 ```
 
 - 页面清单取自线上 `sitemap.xml`，逐个断言 200；
-- 首页的 7 个安全响应头与 `scripts/cloudflare-headers.js` **逐字符比对**（脚本在 `node:vm` 沙箱里跑一遍这个构建期插件取期望值，工具里没有第二份 CSP 抄本，所以「改了源文件忘了部署」会被指出来）；
+- 首页的 7 个安全响应头与 `lib/headers.js` 中的配置逐字符比对。
 - TLS 证书剩余有效期少于 14 天报警；
 - 页面外链死链检查：只有 `404` / `410` 算失败，`403` / `429` 这类「对方拦脚本客户端」只算告警。
 
@@ -272,17 +273,17 @@ node tools/audit-live.mjs --base http://127.0.0.1:4001/   # 换目标（比如�
 | 首页大图、文档树、介绍和入口 | `source/_data/wiki/home.yml`、`source/index.md` |
 | 公式 / 图表 / 时间线的验证页 | `source/examples/index.md` |
 | 订阅正文的相对资源路径与版权 | `templates/atom.xml` |
-| 响应式图片与变体生成 | `scripts/image-pipeline.js` |
+| 响应式图片与变体生成 | `lib/pages/images.js`、`lib/image-variants.js` |
 | 拍摄参数（手写部分） | `source/_data/photos.yml` |
 | 相册页文案与占位符 | `source/gallery/index.md` |
 | 站内自定义图标 | `source/_data/icons.yml` |
-| 站点地图的 URL 与图片/归档补全 | `templates/sitemap.xml`、`scripts/sitemap-extras.js` |
-| 安全响应头与缓存策略 | `scripts/cloudflare-headers.js` |
-| `h1` / `alt` / skip link 等无障碍修正 | `scripts/a11y.js` |
+| 站点地图的 URL、图片与文章列表入口 | `templates/sitemap.xml`、`lib/sitemap.js` |
+| 安全响应头与缓存策略 | `lib/headers.js` |
+| `h1` / `alt` / skip link 等无障碍修正 | `lib/pages/accessibility.js` |
 | 图标文件生成 | `tools/make-favicon.mjs` |
 | iA Writer 笔记库、发布标记与 slug 规则 | `ia-writer.yml` |
 | 笔记转文章的实现与排错 | `tools/ia-writer-sync.mjs`、`docs/ia-writer-sync.md` |
-| 产物自检的硬约束 | `tools/check-site.mjs` |
+| 产物自检 | `tools/check-site.mjs`、`tools/lib/check-site/` |
 | 对比度 / 裂图 / CSP 实测 | `tools/browser-check.mjs` |
 | 线上体检的检查项与判定规则 | `tools/audit-live.mjs`、`docs/site-audit.md` |
 | 大陆服务器的初始化与 Nginx 配置 | `deploy/server-setup.sh`、`docs/mainland-hosting.md` |
@@ -351,7 +352,7 @@ bun run favicon
 
 **主题的「非法克隆站 / 官方备用站」浮层已整体关掉**，见下文的 `scripts/canonical-notice.js`。`canonical.host` 仍必须填主站裸主机名，它决定页面的 `<link rel="canonical">`；`allowed_hosts` 目前只是记录（本站同时从 `blog.guangluo.top`、Cloudflare Pages 域名、裸域 / www 和大陆 ECS 的 IP 提供服务，逐个列出来便于日后恢复提示）。
 
-`scripts/seo-fixes.js` 修了三处主题行为，都是实测产物发现的：
+`lib/pages/metadata.js` 修了三处主题行为，都是实测产物发现的：
 
 1. **结构化数据的图片是相对路径**。主题把作者的 `authorImage` 绝对化了，但文章 `image` 直接用 `postImages()` 的返回值，输出成 `/images/cover.jpg`。schema.org 要求绝对 URL，Google 富媒体测试会报错。插件用 canonical 的 origin 补齐（404 页没有 canonical，退回 `_config.yml` 的 `url`）。
 2. **没有封面的页面 `og:image` / `twitter:image` 用的是站点头像**。主题的兜底顺序是 `pageConfig.cover || 正文首图 || config.avatar`，所以首页、关于、订阅、404 这些页面在社交平台和 IM 里都是一张 280×280 的方头像。现在只要图片落在头像上就换成 `fallbacks.cover`（1200×630）；文章自己的封面和正文首图不受影响。
@@ -423,30 +424,28 @@ bun run seo:ping       # 推送 IndexNow
 
 ## 脚本与注入
 
-`scripts/` 下的构建期插件只在生成静态文件时运行，不会发给访客：
+Hexo 自动加载 `scripts/` 中的插件。可独立测试的构建逻辑放在 `lib/`，由插件显式传入 Hexo 实例或页面 DOM。修改页面处理顺序时，先看 [scripts/site-pages.js](scripts/site-pages.js)。
 
-| 脚本 | 作用 |
-| --- | --- |
-| `math-protect.js` / `mermaid-blocks.js` | 公式与图表的构建期处理（见上一节） |
-| `image-pipeline.js` | 生成图片变体、把 `<img>` 改写成 `<picture>`（见 [图片](#图片)） |
-| `a11y.js` | `h1` 归一、列表页补标题、图片补 `alt`、viewport 去缩放锁、补 skip link（见 [无障碍](#无障碍)） |
-| `site-scripts.js` | 全站脚本延后执行、共享运行时打包、本地懒加载依赖 |
-| `site-styles.js` | 关键样式内联、完整样式异步加载、静态图片原生懒加载 |
-| `cloudflare-headers.js` | 生成 `_headers`（见 [响应头与缓存](#响应头与缓存)） |
-| `seo-fixes.js` / `seo-indexing.js` | 修正结构化数据与社交卡片；输出站长平台验证 meta 与 IndexNow 密钥文件 |
-| `beian.js` | 备案号页脚，留空时完全不输出 |
-| `canonical-notice.js` | 关掉主题的「非法克隆站 / 官方备用站」浮层 |
-| `lazy-images.js` | 给已经有真实 `src` 的图补原生 `loading` / `decoding` |
-| `photo-meta.js` | 文章末尾的拍摄参数卡片（手写 + EXIF） |
-| `gallery.js` | 相册页：扫全部文章的照片铺成网格 |
-| `photo-index.js` | 上面两个插件共用的「这篇文章有哪些照片」工具 |
-| `sitemap-extras.js` | 图片 sitemap 与 `/posts/` 补进 `sitemap.xml`（见 [搜索引擎收录](#搜索引擎收录)） |
+| 阶段 | 入口 | 职责 |
+| --- | --- | --- |
+| 内容与标签 | `scripts/math-protect.js`、`scripts/mermaid-blocks.js`、`scripts/home-topics.js` | 公式、图表与首页分类导航 |
+| 主题渲染 | `scripts/gallery.js`、`scripts/photo-meta.js` | 相册网格、文章拍摄参数 |
+| 主题渲染 | `scripts/beian.js`、`scripts/canonical-notice.js` | 备案页脚和备用站提示开关 |
+| 生成路由 | `scripts/cloudflare-headers.js`、`scripts/seo-indexing.js` | 响应头、站长验证与 IndexNow |
+| 站点地图 | `scripts/sitemap-extras.js` | 按已生成的路由补充图片和文章列表入口，与相册共用 `lib/photo-index.js` |
+| 页面处理 | `scripts/site-pages.js` | 对每个 Stellar 页面解析一次 HTML，完成下列步骤后写回。独立 HTML 附件原样保留 |
+
+1. `lib/pages/accessibility.js` 和 `metadata.js` 处理标题、键盘导航、图片描述、结构化数据和社交卡片。
+2. `images.js` 还原静态图片地址并生成响应式标记。`home.js` 在首页填入最新文章，并为首图添加预加载提示。
+3. `scripts.js` 合并公共脚本并填充图标。`styles.js` 最后根据完整的页面结构提取关键样式。选择器的解析结果可在同一次构建中复用，每页单独计算匹配结果。
+
+构建检查从 [tools/check-site.mjs](tools/check-site.mjs) 启动。`tools/lib/check-site/` 下的 `pages.mjs`、`content.mjs`、`indexes.mjs`、`links.mjs` 和 `policies.mjs` 分别负责通用页面、特定内容、索引、链接和发布配置。
 
 `_config.stellar.yml` 的 `inject.head_end` 包含首页分类目录的局部排版、图标链接（`favicon.ico` 与 `apple-touch-icon.png`）和首页 Hero 的对比度修正（Hero 现在关着，这段是休眠的，见上文）。
 
 Hero 这段是**纠错后重写的**，值得记一笔：README 原先声称「图片英雄没有遮罩、已通过 `inject.head_end` 补到 3.4:1 / 5.1:1」，但 `git log -S 'inject:' -- _config.stellar.yml` 显示这个配置**从来没有存在过**，它引用的选择器 `.wiki-cover-background-overlay` 在 Stellar 2.0 的图片英雄里也已改写成「底部渐隐到底色」的纯渐变。也就是说这条「已修复」是假的。2026-10-17 用无头 Chrome 重新实测：小字（简介、导航、按钮）2.56:1，大标题 3.6:1。真正修好后的数字是全部 6.27:1（主按钮反色后 21:1），做法是在模糊层与渐隐层之间插一层 `rgba(0,0,0,.30)` 伪元素遮罩，并把 Hero 文字用 `!important` 一律钉成白色。**同一天晚些时候 Hero 被整个关掉了**，这段规则随之休眠；把 Hero 加回来时记得用 `bun run browser:a11y` 复量。
 
-`tools/check-site.mjs` 与 `tools/browser-check.mjs` 都只在本地/CI 检查产物，不会发给访客。主题自身仍会加载其 CSS 和 JavaScript；viewport 里的 `maximum-scale` 由 `scripts/a11y.js` 在产物上去掉（见上文[无障碍](#无障碍)）。
+`tools/check-site.mjs` 与 `tools/browser-check.mjs` 都只在本地/CI 检查产物，不会发给访客。主题自身仍会加载其 CSS 和 JavaScript；viewport 里的 `maximum-scale` 由 `lib/pages/accessibility.js` 在产物上去掉（见上文[无障碍](#无障碍)）。
 
 `verify` 和 `verify:domain` 都会先执行 `hexo stellar doctor`，再构建并检查站点。迁移参考：[官方 v2 迁移指南](https://xaoxuu.com/wiki/stellar/migration/v1-to-v2/)、[原生 Hero 配置](https://xaoxuu.com/wiki/stellar/guides/wiki/)。
 

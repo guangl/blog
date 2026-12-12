@@ -10,8 +10,7 @@
  *   主题的页脚内容来自 `footer.content`，而那部分配置在主题初始化时就被
  *   `Object.freeze` 冻结了（`hexo.stellar.config.footer` 不可写），构建期无法追加；
  *   主题自己的 inject 只有 bodyBegin / bodyEnd 两个槽位，不在页脚里。
- *   所以这里沿用 `scripts/lazy-images.js`、`math-protect.js`、`seo-fixes.js`
- *   的同一套路：只改渲染出来的 HTML，不动主题文件。
+ *   所以在主题输出的 HTML 中追加备案信息。
  *
  * 插入位置是页脚 `.text` 区块的末尾（`</div></footer>` 之前），这样备案号会跟在
  * 版权行后面、共用页脚样式。主题若改掉这段结构，插入会静默跳过，而

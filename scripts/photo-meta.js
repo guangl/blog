@@ -32,7 +32,7 @@
 
 const fs = require("fs");
 
-const { sourceImageFiles } = require("./photo-index");
+const { sourceImageFiles } = require("../lib/photo-index");
 
 const FIELD_LABELS = [
   ["camera", "机身"],

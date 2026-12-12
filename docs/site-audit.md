@@ -4,20 +4,20 @@
 
 本地自检（`bun run verify:domain` + `tools/check-site.mjs`）只能证明「产物里该有的东西都有」。它看不到线上真实的一面：响应头到底有没有发出去、证书还有几天到期、页面里的外链有没有烂掉。这三点只有真的请求一次线上地址才知道，所以单独做了这个体检，由 `.github/workflows/site-audit.yml` 每周跑一次。
 
-零第三方依赖，只用 Node 标准库（`node:fs` / `node:tls` / `node:vm` / 全局 `fetch`），所以 CI 里不需要 `bun install`。
+体检使用 Node 内置的 `fetch`、`node:net`、`node:tls` 及仓库自带的响应头配置，CI 无需执行 `bun install`。
 
 ## 检查内容
 
 | 部分 | 做什么 | 失败条件 | 告警条件 |
 | --- | --- | --- | --- |
 | 可用性 | 页面清单取自线上 `sitemap.xml`，逐个请求断言 200 | 任何页面不是 200，或压根没拿到状态码（已重试一次） | — |
-| 安全响应头 | 比对首页响应的 7 个安全头 | 缺任何一个头，或取值与 `scripts/cloudflare-headers.js` 不一致 | 读不出源文件时只查「有没有」，不比对取值（并告警） |
+| 安全响应头 | 比对首页响应的 7 个安全头 | 缺任何一个头，或取值与 `lib/headers.js` 不一致 | 读不出源文件时只查「有没有」，不比对取值（并告警） |
 | TLS 证书 | 连 host:443 读 `getPeerCertificate()` | 剩余有效期少于 14 天；或证书本身有问题（过期 / 自签 / 域名不匹配） | 连不上（超时、端口不通、CI 断网），跳过检查 |
 | 外链 | 抓页面正文，收集所有 http(s) 外链并去重，并发逐个检查（并发 ≤ 5，带超时，浏览器 UA） | `404`、`410` | `401/403/405/429`、其余 4xx/5xx、超时、DNS 失败、TLS 失败 |
 
 页面清单就是「线上 `sitemap.xml` 里的 URL」加上兜底的 6 条：`/`、`/posts/`、`/about/`、`/atom.xml`、`/robots.txt`、`/sitemap.xml`。sitemap 读不到（线上挂了、还没部署）时会明确告警并退回这 6 条。
 
-安全响应头的期望值**从 `scripts/cloudflare-headers.js` 现读**：那个构建期 Hexo 插件会在 `node:vm` 沙箱里跑一遍，交回它本来要写进 `public/_headers` 的 `/*` 段，再逐个头比对。这样脚本里没有第二份 CSP 抄本——改了源文件却忘了重新部署，体检就会把那处不一致指出来（只截第一处差异，不刷屏）。`/*` 上的 `Cache-Control` 不参与比对：Cloudflare 命中多条缓存规则时会把同一个头的值用逗号拼起来，逐字符比没有意义，而 `tools/check-site.mjs` 本来就守着「`/*` 上不许有 Cache-Control」。
+构建插件 `scripts/cloudflare-headers.js` 和体检工具共用 [lib/headers.js](../lib/headers.js) 中的 `SECURITY_HEADERS`。体检直接读取这份配置，逐项比对首页响应。若策略更新后忘了部署，报告会指出每个头的首处差异。缓存策略随路径变化，由产物检查单独校验。
 
 ## 判定规则：失败 vs 告警
 
@@ -62,7 +62,7 @@ node tools/audit-live.mjs --help
 
 - 触发：`schedule` 每周一 `0 1 * * 1`（cron 是 UTC；对应北京时间每周一 09:00）+ 手动 `workflow_dispatch`。
 - 权限只有 `contents: read`；`concurrency` 组 `site-audit` 防止定时与手动触发撞车。
-- 步骤只有三步：checkout（脚本要读 `scripts/cloudflare-headers.js`，所以必须 checkout）→ setup-node 22 → `node tools/audit-live.mjs`。不需要 bun。
+- 步骤只有三步：checkout（脚本要读 `lib/headers.js`，所以必须 checkout）→ setup-node 22 → `node tools/audit-live.mjs`。不需要 bun。
 - 红绿语义与脚本退出码一致：退出码 1 这一步才红，只有告警时是绿的，所以刻意不加 `continue-on-error`。
 - 与 `deploy-cloudflare.yml`、`deploy-server.yml` 互不依赖：体检红了不会拦住发布，发布失败也不会影响体检。
 

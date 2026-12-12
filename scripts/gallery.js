@@ -1,7 +1,7 @@
 /* global hexo */
 "use strict";
 
-const { contentImages, coverPath, routeExists } = require("./photo-index");
+const { postImages } = require("../lib/photo-index");
 
 const GALLERY_CSS = `<style>
 .tag-plugin.gallery .grid-cell { margin: 0; min-width: 0; }
@@ -23,13 +23,11 @@ function escapeHtml(value) {
 
 function collectImages() {
   const groups = { photography: [], illustrations: [] };
+  const routes = new Set(hexo.route.list());
   const posts = hexo.locals.get("posts").sort("date", -1);
   for (const post of posts.toArray()) {
-    const images = contentImages(post).filter(image => routeExists(hexo, image.src));
-    if (images.length === 0) {
-      const cover = coverPath(post);
-      if (cover && routeExists(hexo, cover)) images.push({ src: cover });
-    }
+    const { cover, images } = postImages(post, routes);
+    if (!images.length && cover) images.push({ src: cover });
     const group = post.categories.toArray().some(category => category.name === "摄影")
       ? groups.photography : groups.illustrations;
     const title = post.title || "未命名文章";
@@ -38,7 +36,7 @@ function collectImages() {
       group.push({
         src, article, title,
         alt: alt || (images.length > 1 ? `${title}（第 ${index + 1} 张）` : title),
-        large: linkedImage && routeExists(hexo, linkedImage) ? linkedImage : src
+        large: linkedImage || src
       });
     });
   }
@@ -61,7 +59,7 @@ function renderGallery(items, group) {
   return `<div class="tag-plugin gallery grid-box" size="xl" aspect_ratio="original">${cells}</div>`;
 }
 
-// Insert the grids before the responsive image pipeline runs at priority 8.
+// Insert the grids before Stellar processes images and site-pages builds responsive pictures.
 hexo.extend.filter.register("after_render:html", html => {
   if (typeof html !== "string" || !html.includes("<!-- gallery-photography -->")) return html;
   const groups = collectImages();

@@ -8,9 +8,8 @@
  *
  *   1. 可用性：页面清单来自线上 `sitemap.xml`（读不到就退回固定清单），逐个断言 200。
  *      网络类抖动（超时、连接被断）会补一次重试，免得偶发抖动把定时任务弄红。
- *   2. 安全响应头：期望值**从 `scripts/cloudflare-headers.js` 里现读**——那个构建期插件
- *      被放进 `node:vm` 沙箱跑一遍，交回它本来要写进 `_headers` 的 `/*` 段。
- *      也就是说头名与头值都以源文件为准，这里不抄字符串；源文件改了、线上没跟上就会红。
+ *   2. 安全响应头：与 Hexo 插件共用 lib/headers.js 中的 SECURITY_HEADERS。
+ *      源文件更新后，部署的配置若没跟上，体检会报告差异。
  *   3. TLS 证书：连 host:443 读 `getPeerCertificate()`，剩余不足 14 天算失败
  *      （Cloudflare 会自动续期，这条只是兜底）。连不上（CI 断网、被墙、端口不通）
  *      降级成告警，不让一次网络抖动把体检弄红。
@@ -35,12 +34,8 @@
  * （见 .github/workflows/site-audit.yml）。
  */
 
-import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
 import { connect as connectTls } from 'node:tls';
-import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 
 const DEFAULTS = {
   base: 'https://blog.guangluo.top/',
@@ -61,8 +56,7 @@ const TLS_MIN_DAYS = 14;
 // sitemap 读不到时的兜底清单，都是构建自检里「必须存在」的路径（相对 --base）。
 const REQUIRED_PATHS = ['posts/', 'about/', 'atom.xml', 'robots.txt', 'sitemap.xml'];
 
-// 安全头名。只在「读不出 scripts/cloudflare-headers.js」时用来查「有没有」，
-// 正常情况下头名和头值都从那两个文件里取。
+// 配置加载失败时仍检查这些响应头是否存在。
 const SECURITY_HEADER_NAMES = [
   'content-security-policy', 'strict-transport-security', 'x-content-type-options',
   'x-frame-options', 'referrer-policy', 'permissions-policy', 'cross-origin-resource-policy'
@@ -82,8 +76,6 @@ const CERTIFICATE_ERROR = /^(?:CERT_|ERR_TLS_CERT|DEPTH_ZERO_SELF_SIGNED_CERT|SE
 
 const SYMBOL = { pass: '✓', warn: '!', fail: '✗' };
 
-const HEADERS_SOURCE = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'cloudflare-headers.js');
-
 class UsageError extends Error {}
 
 const USAGE = `线上站点定时体检（零依赖）
@@ -100,7 +92,7 @@ const USAGE = `线上站点定时体检（零依赖）
 
 检查内容：
   可用性（sitemap.xml 里的页面逐个断言 200）、安全响应头（期望值读自
-  scripts/cloudflare-headers.js）、TLS 证书剩余有效期（少于 ${TLS_MIN_DAYS} 天算失败）、外链死链。
+  lib/headers.js）、TLS 证书剩余有效期（少于 ${TLS_MIN_DAYS} 天算失败）、外链死链。
 
 退出码：
   0 没有失败（可能只有告警）；1 有失败；2 参数写错了。`;
@@ -188,55 +180,6 @@ async function mapLimit(items, limit, worker) {
   });
   await Promise.all(runners);
   return results;
-}
-
-/**
- * 从 `scripts/cloudflare-headers.js` 取安全响应头的真值。
- *
- * 那是个构建期 Hexo 插件（CommonJS，靠全局 `hexo` 注册 after_generate 钩子，
- * 钩子里把内容写进 `public/_headers`），所以没法直接 import。
- * 这里在 `node:vm` 沙箱里喂一个假的 `hexo` 和一个假的 `fs`，让插件把本来要写盘的内容
- * 交出来，再解析 `/*` 那一段。这样「线上该有什么头、值是什么」永远跟着源文件走，
- * 不会出现脚本里抄了一份 CSP、源文件改了却没人发现的情况。
- */
-function loadExpectedHeaders(file) {
-  const captured = { text: null, filter: null };
-  const sandbox = {
-    hexo: {
-      public_dir: resolve(dirname(file), '..', 'public'),
-      extend: { filter: { register(_name, callback) { captured.filter = callback; } } }
-    },
-    require(name) {
-      if (name === 'fs' || name === 'node:fs') {
-        // 只拦写文件：内容留在内存里，体检不去碰工作区。
-        return { mkdirSync() {}, writeFileSync(_path, content) { captured.text = String(content); } };
-      }
-      if (name === 'path' || name === 'node:path') return { join };
-      throw new Error(`沙箱没有提供 ${name}`);
-    },
-    console
-  };
-  vm.runInNewContext(readFileSync(file, 'utf8'), sandbox, { filename: file });
-  if (typeof captured.filter !== 'function') throw new Error('插件没有注册 after_generate 钩子');
-  captured.filter();
-  if (!captured.text) throw new Error('插件没有写出 _headers 内容');
-  const block = parseHeadersFile(captured.text).find(item => item.pattern === '/*');
-  if (!block) throw new Error('_headers 里没有 /* 段');
-  return block.headers;
-}
-
-/** 解析 Cloudflare Pages 的 `_headers`，形态与 tools/check-site.mjs 里那份一致。 */
-function parseHeadersFile(text) {
-  return text.split(/\n\s*\n/).map(block => {
-    const lines = block.split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith('#'));
-    const [pattern, ...rest] = lines;
-    const headers = {};
-    for (const line of rest) {
-      const separator = line.indexOf(':');
-      if (separator > 0) headers[line.slice(0, separator).trim().toLowerCase()] = line.slice(separator + 1).trim();
-    }
-    return { pattern: (pattern || '').trim(), headers };
-  }).filter(block => block.pattern);
 }
 
 /** 取页面清单：优先线上 sitemap.xml，读不到或为空时退回固定清单。 */
@@ -477,7 +420,7 @@ function printReport(report) {
   }
 
   console.log('');
-  console.log(`[2/4] 安全响应头（期望值读自 scripts/cloudflare-headers.js 的 /* 段）`);
+  console.log(`[2/4] 安全响应头（期望值读自 lib/headers.js）`);
   if (sections.headersNote) console.log(`  ! ${sections.headersNote}`);
   for (const header of sections.headers) {
     console.log(`  ${SYMBOL[header.level]} ${header.name}  ${header.message}`);
@@ -522,11 +465,14 @@ async function main() {
   // 2) 安全响应头：拿首页那次响应来比
   const headerChecks = [];
   let headersNote = null;
-  let expected = null;
+  let pairs;
   try {
-    expected = loadExpectedHeaders(HEADERS_SOURCE);
+    // 保留按名称检查的降级路径，因此在此处加载配置。
+    const { default: policy } = await import('../lib/headers.js');
+    pairs = Object.entries(policy.SECURITY_HEADERS);
   } catch (error) {
-    headersNote = `读不出 scripts/cloudflare-headers.js 的期望值（${error.message}），本次只检查响应头是否存在，不比对取值。`;
+    pairs = SECURITY_HEADER_NAMES.map(name => [name, null]);
+    headersNote = `读不出 lib/headers.js 的期望值（${error.message}），本次只检查响应头是否存在，不比对取值。`;
   }
   const rootUrl = base.href;
   const root = pageResults.find(page => page.url === rootUrl);
@@ -537,12 +483,10 @@ async function main() {
       message: `首页 ${rootUrl} 请求失败（${(root && root.error) || '没有响应'}），无法核对安全响应头。`
     });
   } else {
-    // `/*` 上本来就不该有 Cache-Control（tools/check-site.mjs 守着这条）；真出现了也不比对，
-    // 因为 Cloudflare 命中多条规则时会把同一个头的值用逗号拼起来，逐字符比没有意义。
-    const pairs = expected
-      ? Object.entries(expected).filter(([name]) => name !== 'cache-control')
-      : SECURITY_HEADER_NAMES.map(name => [name, null]);
-    for (const [name, value] of pairs) {
+    for (const [header, value] of pairs) {
+      const name = header.toLowerCase();
+      // 缓存策略按路径生效，由产物检查单独校验。
+      if (name === 'cache-control') continue;
       const actual = root.headers[name];
       if (!actual) {
         headerChecks.push({ name, level: 'fail', expected: value ?? undefined, message: '首页响应里没有这个头。' });
@@ -554,7 +498,7 @@ async function main() {
           level: 'pass',
           expected: value ?? undefined,
           actual,
-          message: value === null ? '已发出（本次未比对取值）。' : '与 scripts/cloudflare-headers.js 一致。'
+          message: value === null ? '已发出（本次未比对取值）。' : '与 lib/headers.js 一致。'
         });
       }
     }
