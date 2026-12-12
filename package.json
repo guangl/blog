@@ -11,6 +11,7 @@
     "clean": "hexo clean",
     "deploy": "hexo deploy",
     "server": "hexo server",
+    "test": "node --test tools/*.test.mjs",
     "check": "node tools/check-site.mjs",
     "notes:list": "node tools/ia-writer-sync.mjs --list",
     "notes:dry": "node tools/ia-writer-sync.mjs --dry-run",

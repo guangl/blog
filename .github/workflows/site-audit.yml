@@ -2,7 +2,7 @@ name: Site audit
 
 # 线上站点定时体检：可用性、安全响应头、TLS 证书到期、外链死链。
 # 只读线上，什么都不改。体检逻辑全在 tools/audit-live.mjs 里，只用 Node 标准库，
-# 所以不需要 bun install（checkout 是必须的：脚本要从 scripts/cloudflare-headers.js
+# 所以不需要 bun install（checkout 是必须的：脚本要从 lib/headers.js
 # 现读安全响应头的期望值，不在这里抄字符串）。
 #
 # 与发布流程完全解耦：deploy-cloudflare.yml / deploy-server.yml 不依赖这个工作流，

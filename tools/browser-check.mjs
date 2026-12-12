@@ -26,9 +26,11 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { readFileSync, existsSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, extname, normalize } from "node:path";
 import sharp from "sharp";
+import { parseHeadersFile, headersFor } from "./lib/headers.mjs";
 
 const CHROME_CANDIDATES = [
   process.env.CHROME,
@@ -71,50 +73,6 @@ function parseArgs(argv) {
     else paths.push(arg);
   }
   return { dir: resolve(dir), headers, scheme, shot, paths: paths.length > 0 ? paths : ["/"] };
-}
-
-/**
- * 解析 Cloudflare Pages 的 `_headers` 文件：
- *   /path/*
- *     Header-Name: value
- * 只实现本站用到的形态（前缀通配 + 单段 `*`），不做完整规范实现。
- */
-function parseHeadersFile(file) {
-  if (!existsSync(file)) return [];
-  const rules = [];
-  let current = null;
-  for (const raw of readFileSync(file, "utf8").split(/\r?\n/)) {
-    if (/^\s*#/.test(raw)) continue;
-    const line = raw.trimEnd();
-    if (!line.trim()) continue;
-    if (!/^\s/.test(line)) {
-      current = { pattern: line.trim(), headers: {} };
-      rules.push(current);
-      continue;
-    }
-    const separator = line.indexOf(":");
-    if (!current || separator < 0) continue;
-    current.headers[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
-  }
-  return rules;
-}
-
-function patternMatches(pattern, pathname) {
-  // Cloudflare 的 `*` 是贪婪通配，能跨 `/` 匹配（官方文档：greedily match all characters），
-  // 一个 URL 里只允许一个 `*`。本地按同样的语义模拟，否则会误判深层资源没被匹配。
-  if (pattern.includes("*")) {
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-    return new RegExp(`^${escaped}$`).test(pathname);
-  }
-  return pattern === pathname;
-}
-
-function headersFor(rules, pathname) {
-  const merged = {};
-  for (const rule of rules) {
-    if (patternMatches(rule.pattern, pathname)) Object.assign(merged, rule.headers);
-  }
-  return merged;
 }
 
 function startServer(dir, rules) {
@@ -310,11 +268,13 @@ async function main() {
   const { dir, headers, scheme, shot, paths } = parseArgs(process.argv.slice(2));
   if (!existsSync(join(dir, "index.html"))) throw new Error(`${dir} 里没有 index.html，先构建。`);
 
-  const rules = headers ? parseHeadersFile(join(dir, "_headers")) : [];
+  const headersFile = join(dir, "_headers");
+  const rules = headers && existsSync(headersFile) ? parseHeadersFile(readFileSync(headersFile, "utf8")) : [];
+  const executable = findChrome();
   const { server, port } = await startServer(dir, rules);
   const base = `http://127.0.0.1:${port}`;
   const profile = mkdtempSync(join(tmpdir(), "dsh-chrome-"));
-  const chrome = spawn(findChrome(), [
+  const chrome = spawn(executable, [
     "--headless=new",
     "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
@@ -328,17 +288,20 @@ async function main() {
     "--force-device-scale-factor=1",
     "--window-size=1280,900",
     "about:blank"
-  ], { stdio: ["ignore", "ignore", "pipe"] });
+  ], { stdio: "ignore" });
 
-  const cleanup = () => {
-    chrome.kill("SIGKILL");
-    server.close();
-  };
+  // Chrome 子进程也可能继承 stderr。这里无需管道，调试信息直接取自 CDP。
+  const closed = new Promise(done => chrome.once("close", done));
+  let launchError;
+  chrome.once("error", error => { launchError = error; });
+  let socket;
 
   try {
     const portFile = join(profile, "DevToolsActivePort");
     const deadline = Date.now() + 15000;
     while (!existsSync(portFile)) {
+      if (launchError) throw launchError;
+      if (chrome.exitCode !== null || chrome.signalCode) throw new Error("Chrome 在启动调试服务前退出。");
       if (Date.now() > deadline) throw new Error("Chrome 没有在 15 秒内启动。");
       await new Promise(done => setTimeout(done, 100));
     }
@@ -350,7 +313,7 @@ async function main() {
       page = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" })).json();
     }
     const { webSocketDebuggerUrl } = page;
-    const socket = new WebSocket(webSocketDebuggerUrl);
+    socket = new WebSocket(webSocketDebuggerUrl);
     await new Promise((done, fail) => {
       socket.addEventListener("open", done, { once: true });
       socket.addEventListener("error", () => fail(new Error("WebSocket 连接失败")), { once: true });
@@ -371,19 +334,21 @@ async function main() {
         });`
     });
 
+    const problems = [];
+    cdp.on(message => {
+      if (message.method === "Log.entryAdded" && ["error", "warning"].includes(message.params.entry.level)) {
+        problems.push(`[${message.params.entry.level}] ${message.params.entry.text}`);
+      }
+      if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
+        problems.push(`[console] ${message.params.args.map(arg => arg.value || arg.description || "").join(" ")}`);
+      }
+      if (message.method === "Runtime.exceptionThrown") {
+        problems.push(`[exception] ${message.params.exceptionDetails.text}`);
+      }
+    });
+
     for (const path of paths) {
-      const problems = [];
-      cdp.on(message => {
-        if (message.method === "Log.entryAdded" && ["error", "warning"].includes(message.params.entry.level)) {
-          problems.push(`[${message.params.entry.level}] ${message.params.entry.text}`);
-        }
-        if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
-          problems.push(`[console] ${message.params.args.map(arg => arg.value || arg.description || "").join(" ")}`);
-        }
-        if (message.method === "Runtime.exceptionThrown") {
-          problems.push(`[exception] ${message.params.exceptionDetails.text}`);
-        }
-      });
+      problems.length = 0;
       const loaded = cdp.waitFor("Page.loadEventFired");
       await cdp.send("Page.navigate", { url: `${base}${path}` });
       await loaded;
@@ -459,7 +424,14 @@ async function main() {
       else blocking.forEach(item => console.log(`  ⚠ ${item}`));
     }
   } finally {
-    cleanup();
+    socket?.close();
+    server.close();
+    server.closeAllConnections();
+    chrome.kill();
+    const timeout = setTimeout(() => chrome.kill("SIGKILL"), 3000);
+    await closed;
+    clearTimeout(timeout);
+    await rm(profile, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
