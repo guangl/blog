@@ -17,3 +17,5 @@ _multiconfig.yml
 
 # Local DNS migration snapshots
 .dns-migration/
+
+/访问方式.txt

@@ -57,6 +57,20 @@ jobs:
       - name: Build and check custom-domain site
         run: bun run verify:domain
 
+      # Nginx 不读取 Cloudflare Pages 的 _redirects，保留旧书签入口。
+      - name: Preserve the old moon post URL on Nginx
+        run: |
+          mkdir -p public-domain/2026/10/25/almost-full-moon
+          cat > public-domain/2026/10/25/almost-full-moon/index.html <<'HTML'
+          <!doctype html>
+          <html lang="zh-CN">
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0;url=/2026/10/24/last-nights-moon/">
+          <title>文章已合并</title>
+          <a href="/2026/10/24/last-nights-moon/">从 92% 到 99%，月亮越来越圆</a>
+          </html>
+          HTML
+
       - name: Precompress static content for Nginx
         run: node tools/precompress-site.mjs public-domain
 
