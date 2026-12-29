@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       check:
-        description: 只检查剩余天数，不申请、不改服务器
+        description: 只检查证书有效期和 DNS 区域读取权限，不申请、不改服务器
         type: boolean
         default: false
       dns_provider:
@@ -242,6 +242,12 @@ jobs:
               echo "::warning::$domain 443 上发的证书不是这台机器装的（线上 ${served}，本机 ${expected}）。备案前域名还指向 Cloudflare 时这是正常的；备案切解析之后还这样，就检查 Cloudflare 的橙云代理是不是没关。"
             fi
           done
+
+      # 三个域名共用同一个 DNS 区域。实际续期已检查 DNS，全部复用时补一次只读检查。
+      # 放在安装之后，避免权限告警阻止部署已签发的证书。
+      - name: Check DNS access between renewals
+        if: github.event_name == 'schedule' && steps.plan.outputs.renewed == '' && steps.plan.outputs.failed == ''
+        run: node tools/ssl-renew.mjs --check
 
       # 有域名没续成，job 就红：这一步放在最后，是为了让成功的域名先把证书装上。
       - name: Fail if any domain failed

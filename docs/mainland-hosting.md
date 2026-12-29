@@ -147,7 +147,7 @@ DNS 迁移后使用 `CERT_DNS_PROVIDER=auto`（默认）按权威 NS 选择提�
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
 | Variable | `SERVER_CERT_RENEW` | `true`（这是开关，不设就整条工作流跳过） |
-| Variable | `SERVER_CERT_THRESHOLD_DAYS` | 可选，默认 `21`：剩余天数低于它才续期 |
+| Variable | `SERVER_CERT_THRESHOLD_DAYS` | 可选，默认 `21`：剩余天数不超过它时续期 |
 | Secret | `TENCENT_SECRET_ID` | 腾讯云 CAM 密钥 ID |
 | Secret | `TENCENT_SECRET_KEY` | 腾讯云 CAM 密钥 Key |
 | Secret | `CLOUDFLARE_DNS_TOKEN` | Cloudflare Token，权限 **Zone → DNS → Edit** |
@@ -158,7 +158,7 @@ DNS 迁移后使用 `CERT_DNS_PROVIDER=auto`（默认）按权威 NS 选择提�
 - **Cloudflare Token**：My Profile → API Tokens → Create Token → Custom token，权限 `Zone → DNS → Edit`，Zone Resources 选 `guangluo.top`。发布通道用的那个 `CLOUDFLARE_API_TOKEN` **没有 DNS 权限**，别拿它顶替（那是故意的：发布不该能改 DNS）。
 - **为什么用 DNS 验证**：按权威 NS 写 TXT，不要求网站域名已指向 ECS，因此备案通过前也能准备证书；Cloudflare 与 DNSPod 两种托管均支持。
 
-配好后在 Actions 里手动跑一次 **Renew mainland server certificate**（勾上 `force`）。它会申请三张证书（`blog` / `www` / 裸域各一张）、装进服务器，最后打印每张证书的指纹。
+配好后在 Actions 里手动运行 **Renew mainland server certificate**，先单独勾选 `check` 验证读取权限。通过后用默认参数运行，脚本按有效期决定是否申请，已有证书同时覆盖 `www` 和裸域时可复用。
 
 生成的配置是**一份自适应配置**，同时照顾两种入口，所以备案前后都不用改它：
 
@@ -179,10 +179,11 @@ curl --resolve blog.guangluo.top:443:<公网IP> https://blog.guangluo.top/
 
 ### 日常是怎么跑的
 
-- 定时：每周一 10:00（北京时间）跑一次。每次都先问腾讯云「还剩几天」：**剩余天数低于阈值（默认 21 天）才申请新的**（免费证书有配额，不能天天申请），否则只是把账号里**当前那一份**证书取回来。所以定时任务可以放心让它跑。
+- 定时：每周一 10:00（北京时间）跑一次。每次都先问腾讯云「还剩几天」：**剩余天数不超过阈值（默认 21 天）才申请新的**（免费证书有配额，不能天天申请），否则只是把账号里**当前那一份**证书取回来。所以定时任务可以放心让它跑。
+- 定时任务全部复用现有证书时，会在安装步骤后运行 `--check`。DNSPod 的 `DescribeDomain` 被拒绝会让任务失败，方便在续期前发现问题。只读检查不会写入 TXT，增删权限在实际续期时验证。
 - 取回来之后**先和服务器上的指纹比对**，一样就什么都不做（不 rsync、不 reload）；不一样才装、才重写配置。所以平时是真·空转，只有证书换了或第一次装才动手。
 - 这一点顺带解决了一个容易踩的坑：**在腾讯云控制台手动签发的证书也能装上**。证书（腾讯云那边）和部署（服务器那边）本来就是两件事，脚本以前把「要不要申请新的」和「服务器上有没有」当成一件事，结果控制台里已有证书时站点会一直等到证书快过期。现在跑一次就会装上。
-- `workflow_dispatch` 的四个选项：`force` 不管剩几天都重新申请（想提前换证书时用）；`domains` 只处理指定域名（配合 `force` 单独重签某一个，不浪费配额）；`refresh` 只重写 Nginx 配置、不碰证书（手工改过配置、想让它恢复成脚本生成的样子时用）；`check` 只报告剩余天数，不申请、不碰服务器。
+- `workflow_dispatch` 的选项：`force` 不管剩几天都重新申请（想提前换证书时用）；`domains` 只处理指定域名（配合 `force` 单独重签某一个，不浪费配额）；`refresh` 只重写 Nginx 配置、不碰证书（手工改过配置、想让它恢复成脚本生成的样子时用）；`check` 检查剩余天数和 DNS 区域读取权限，单独勾选时不申请、不碰服务器。可用 `dns_provider` 指定 DNS 提供商。
 - 服务器上的证书布局：一个域名一个目录，`/etc/nginx/ssl/<域名>/fullchain.pem` + `privkey.pem`（私钥 600）。Nginx 配置里每个 `server` 块引用自己那份，而且**只在这个块引用的证书真的覆盖该域名时**才生成（看 SAN；letsencrypt 那张证书带三个 SAN，所以备用域名会共用它）——某个备用域名还没证书时，它只在 80 端口做 301，不会让 `nginx -t` 失败，也不会拿一张不对的证书去握手。
 - 换证书是**原子**的：先备份旧目录，写入新文件，跑 `nginx -t`；不通过就把备份拷回来再 `nginx -t`，然后退出非零。备份留在 `/etc/nginx/ssl/.backup/` 里，回滚命令脚本会打印出来。
 - 工作流最后会比对一次线上 443 端口实际发出的证书指纹，**对不上只告警不报红**——备案前域名还指向 Cloudflare Pages，443 上当然是别人的证书。真正的保证在服务器那一侧：`install-cert.sh` 校验域名与私钥、跑过 `nginx -t`，失败会回滚并让 job 变红。等备案切了解析，那一行就会变成「线上证书就是刚装的那一份」；地域分流后，本地探测也可能命中 Pages；应使用 `curl --resolve` 直接核对 ECS，不把边缘证书与 ECS 证书不同当成部署失败。
